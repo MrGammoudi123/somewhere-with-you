@@ -11,3 +11,6 @@ next-env.d.ts
 private/
 personal/
 *.private.*
+
+# Local Netlify folder
+.netlify
