@@ -1,6 +1,8 @@
 import Phaser from "phaser";
 import { buildMap, collides, MAP_H, MAP_W, TILE, zoneAt, type WorldMap } from "./map";
 import { FRAMES, FRAME_H, makeBuilding, makeCharacterSheet, makeGround, makeProps } from "./art";
+import { GALLERY, GALLERY_DOOR, galleryCollides, inGallery } from "./gallery";
+import { drawGallery, drawLibraryDoor } from "./gallery-art";
 import type { CoupleKind, Dir, GameBridge } from "./bridge";
 
 const SPEED = 62; // native px / second
@@ -132,6 +134,8 @@ class WorldScene extends Phaser.Scene {
   lastEmoteAt = -1;
   lastZone = "";
   zoneTimer = 0;
+  room = false;
+  islandMask!: Phaser.GameObjects.Rectangle;
 
   constructor() {
     super("world");
@@ -174,6 +178,11 @@ class WorldScene extends Phaser.Scene {
       if (o.kind === "building") this.glows.push(this.add.image(o.tx * TILE + (o.w * TILE) / 2, bottom - 8, "glow").setScale(0.9).setBlendMode(Phaser.BlendModes.ADD).setDepth(9001).setAlpha(0));
     }
 
+    drawLibraryDoor(this);
+    drawGallery(this);
+    // Keep the separate room isolated even on screens wider than its camera view.
+    this.islandMask = this.add.rectangle(-2048,-2048,GALLERY.x+2048,4096,0x1d2342).setOrigin(0).setDepth(9998).setVisible(false);
+
     // Non-colliding pixel guide lights follow the existing walkable avenue around the fountain.
     this.midnightTrail = this.add.graphics().setDepth(9004);
     // lighting overlay (multiply)
@@ -196,16 +205,10 @@ class WorldScene extends Phaser.Scene {
     this.me = new Avatar(this, "char-me", b.me.name, b.local.x, b.local.y);
     this.dir = b.local.dir;
 
-    const cam = this.cameras.main;
-    cam.setBounds(0, 0, MAP_W * TILE, MAP_H * TILE);
-    cam.startFollow(this.me.sprite, true, 0.1, 0.1);
-    cam.setRoundPixels(true);
-    const applyZoom = () => {
-      const w = this.scale.width, h = this.scale.height;
-      cam.setZoom(Math.max(2, Math.min(4, Math.floor(Math.min(w / 300, h / 190)))));
-    };
-    applyZoom();
-    this.scale.on("resize", applyZoom);
+    this.room = inGallery(b.local);
+    this.cameras.main.setRoundPixels(true);
+    this.updateCameraBounds();
+    this.scale.on("resize", () => this.updateCameraBounds());
 
     const kb = this.input.keyboard!;
     kb.disableGlobalCapture();
@@ -230,8 +233,45 @@ class WorldScene extends Phaser.Scene {
         return true;
       },
       canInteract: () => this.pose === "none",
+      teleport: (x, y, dir) => this.teleport(x, y, dir),
       nearPartner: () => !!this.partner && this.partner.sprite.visible && Math.hypot(this.partner.x - this.me.x, this.partner.y - this.me.y) <= 56,
     };
+  }
+
+  updateCameraBounds() {
+    const cam = this.cameras.main;
+    const w = this.scale.width, h = this.scale.height;
+    this.islandMask.setVisible(this.room);
+    if (this.room) {
+      // Frame the whole room in the space between the top HUD and bottom controls.
+      const fit = Math.min((w-32)/GALLERY.w, (h-300)/GALLERY.h);
+      cam.stopFollow();
+      cam.removeBounds();
+      cam.setZoom(Math.max(.75, Math.min(3, Math.floor(fit*4)/4)));
+      cam.centerOn(GALLERY.x + GALLERY.w/2, GALLERY.y + GALLERY.h/2 + 8);
+    } else {
+      cam.setZoom(Math.max(2, Math.min(4, Math.floor(Math.min(w / 300, h / 190)))));
+      cam.setBounds(0, 0, MAP_W*TILE, MAP_H*TILE);
+      cam.startFollow(this.me.sprite,true,.1,.1);
+      cam.centerOn(this.me.x,this.me.y);
+    }
+  }
+
+  teleport(x: number, y: number, dir: Dir) {
+    this.tweens.killTweensOf(this.me);
+    this.pose = "none";
+    this.me.x = x; this.me.y = y; this.dir = dir;
+    this.room = inGallery({ x, y });
+    this.me.render("none", dir, false, this.time.now);
+    this.updateCameraBounds();
+    const zone = this.room ? "gallery" : zoneAt(Math.floor(x / TILE), Math.floor(y / TILE))?.id ?? "wild";
+    this.lastZone = zone;
+    this.bridge.local = {x,y,dir,moving:false,pose:"none",zone};
+    this.bridge.onZone(zone);
+  }
+
+  blocked(x: number, y: number) {
+    return this.room ? galleryCollides({x,y}) : collides(this.map,x,y);
   }
 
   showEmote(mine: boolean, e: string) {
@@ -261,6 +301,7 @@ class WorldScene extends Phaser.Scene {
 
   /** Both clients call this with the same anchor, so the two characters align by construction. */
   playCouple(kind: CoupleKind, initiator: boolean, ax: number, ay: number) {
+    if (inGallery({x:ax,y:ay}) !== this.room) return;
     const off = kind === "hug" ? 6 : 8;
     const tx = ax + (initiator ? -off : off);
     this.pose = `${kind}-${initiator ? "a" : "b"}`;
@@ -292,20 +333,22 @@ class WorldScene extends Phaser.Scene {
 
     if (this.pose.includes("-") && time > this.poseUntil) this.pose = "none";
     if (this.pose === "sit" && wantsMove) this.pose = "none";
-    const locked = this.pose !== "none";
+    const locked = this.pose !== "none" || b.galleryCardOpen;
 
     this.moving = false;
     if (!locked && wantsMove) {
       const len = Math.hypot(ix, iy) || 1;
       const mag = Math.min(1, len);
       const vx = (ix / len) * SPEED * mag * dt, vy = (iy / len) * SPEED * mag * dt;
-      if (!collides(this.map, this.me.x + vx, this.me.y)) this.me.x += vx;
-      if (!collides(this.map, this.me.x, this.me.y + vy)) this.me.y += vy;
+      if (!this.blocked(this.me.x + vx, this.me.y)) this.me.x += vx;
+      if (!this.blocked(this.me.x, this.me.y + vy)) this.me.y += vy;
       this.moving = true;
       this.dir = Math.abs(ix) > Math.abs(iy) ? (ix > 0 ? "right" : "left") : iy > 0 ? "down" : "up";
     }
-    this.me.x = Phaser.Math.Clamp(this.me.x, 8, MAP_W * TILE - 8);
-    this.me.y = Phaser.Math.Clamp(this.me.y, 8, MAP_H * TILE - 2);
+    if (!this.room) {
+      this.me.x = Phaser.Math.Clamp(this.me.x, 8, MAP_W * TILE - 8);
+      this.me.y = Phaser.Math.Clamp(this.me.y, 8, MAP_H * TILE - 2);
+    }
     if (this.pose.endsWith("-a") && this.pose.startsWith("hug")) this.dir = "right";
     this.me.render(this.pose, this.dir, this.moving, time);
 
@@ -313,7 +356,7 @@ class WorldScene extends Phaser.Scene {
     this.zoneTimer += delta;
     if (this.zoneTimer > 200) {
       this.zoneTimer = 0;
-      const z = zoneAt(Math.floor(this.me.x / TILE), Math.floor(this.me.y / TILE))?.id ?? "wild";
+      const z = this.room ? "gallery" : zoneAt(Math.floor(this.me.x / TILE), Math.floor(this.me.y / TILE))?.id ?? "wild";
       if (z !== this.lastZone) {
         this.lastZone = z;
         b.onZone(z);
@@ -323,7 +366,7 @@ class WorldScene extends Phaser.Scene {
 
     // --- partner
     const p = b.partner;
-    if (p && p.online) {
+    if (p && p.online && inGallery(p) === this.room) {
       if (!this.partner || this.partnerName !== p.name || this.partnerKey !== JSON.stringify(p.appearance)) {
         this.partner?.destroy();
         this.partnerKey = JSON.stringify(p.appearance);
@@ -373,6 +416,12 @@ class WorldScene extends Phaser.Scene {
       guide.fillStyle(lit ? 0xffd17c : 0x63667c, 1).fillRect(x-4,y-5,8,10);
       if (lit) guide.fillStyle(0xffe6aa, .3).fillRect(x-9,y-10,18,20);
     }
+    for (const x of [488,504,520,536,552,568]) {
+      guide.fillStyle(0xffd58c,.22).fillRect(x-4,132,8,8);
+      guide.fillStyle(0xffecbd,1).fillRect(x-1,135,3,3);
+    }
+    guide.fillStyle(0xffecbd,1).fillRect(GALLERY_DOOR.x-1,127,3,3);
+    guide.fillStyle(b.galleryUnlocked ? 0xffd58c : 0x95829d,1).fillRect(GALLERY_DOOR.x-3, GALLERY_DOOR.y-15,6,4);
     if (b.midnight.celebration) for (const x of [26,28,30,32,34]) {
       guide.fillStyle(0xffcd6b,.25).fillRect(x*TILE-7,4*TILE-7,14,14);
       guide.fillStyle(0xffefb5,1).fillRect(x*TILE-2,4*TILE-3,4,6);
@@ -395,6 +444,7 @@ class WorldScene extends Phaser.Scene {
       pt.s.y += pt.vy * dt;
       pt.s.x += Math.sin(pt.ph * 1.3) * 10 * dt + 6 * dt;
       pt.s.rotation += dt;
+      pt.s.setVisible(!this.room);
       if (pt.s.y > view.bottom + 4 || pt.s.x > view.right + 8 || pt.s.y < view.top - 40) {
         pt.s.setPosition(view.left + Math.random() * view.width, view.top - 4 - Math.random() * 20);
       }

@@ -3,7 +3,9 @@ import { db } from "@/db";
 import { interactions, messages, presence } from "@/db/schema";
 import { getMe, getPartner } from "@/lib/auth";
 import { DIRS, EMOTES, PARTNER_TIMEOUT_MS, POSES, ZONE_IDS } from "@/lib/world";
-import { MAP_H, MAP_W, TILE } from "@/game/map";
+import { GALLERY_DOOR, galleryCollides, gallerySpawn, inGallery } from "@/game/gallery";
+import { galleryUnlocked } from "@/lib/midnight-server";
+import { MAP_H, MAP_W, TILE, zoneAt } from "@/game/map";
 
 export const dynamic = "force-dynamic";
 
@@ -30,13 +32,25 @@ export async function POST(req: Request) {
   const b = (await req.json().catch(() => ({}))) as Body;
   const now = new Date();
 
+  const requested = { x: num(b.x, 0, Number.MAX_SAFE_INTEGER, 0), y: num(b.y, 0, Number.MAX_SAFE_INTEGER, 0) };
+  const roomRequested = inGallery(requested) || b.zone === "gallery";
+  const unlocked = roomRequested && galleryUnlocked(req);
+  const safeRoom = roomRequested && unlocked && inGallery(requested) && !galleryCollides(requested);
+  const correction = roomRequested && !safeRoom
+    ? unlocked ? gallerySpawn(me.role === "guest" ? "guest" : "host") : { ...GALLERY_DOOR, dir: "down" as const }
+    : null;
+  const pos = correction ?? (safeRoom ? requested : {
+    x: num(b.x, 0, MAP_W * TILE, 0), y: num(b.y, 0, MAP_H * TILE, 0),
+  });
+  const zone = inGallery(pos) ? "gallery" : roomRequested
+    ? zoneAt(Math.floor(pos.x / TILE), Math.floor(pos.y / TILE))?.id ?? "wild"
+    : ZONE_IDS.includes(b.zone as never) ? (b.zone as string) : "wild";
   const set = {
-    x: num(b.x, 0, MAP_W * TILE, 0),
-    y: num(b.y, 0, MAP_H * TILE, 0),
-    dir: DIRS.includes(b.dir as never) ? (b.dir as string) : "down",
-    moving: !!b.moving,
-    pose: POSES.includes(b.pose as never) ? (b.pose as string) : "none",
-    zone: ZONE_IDS.includes(b.zone as never) ? (b.zone as string) : "wild",
+    ...pos,
+    dir: correction?.dir ?? (DIRS.includes(b.dir as never) ? (b.dir as string) : "down"),
+    moving: !correction && !!b.moving,
+    pose: !correction && POSES.includes(b.pose as never) ? (b.pose as string) : "none",
+    zone,
     updatedAt: now,
     ...(b.emote && EMOTES.includes(b.emote as never) ? { emote: b.emote, emoteAt: now } : {}),
   };
@@ -79,6 +93,7 @@ export async function POST(req: Request) {
 
   return Response.json({
     t: now.getTime(),
+    correction,
     partner: partnerOut,
     messages: msgRows.map((m) => ({ id: m.id, mine: m.playerId === me.id, text: m.text, at: m.createdAt.getTime() })),
     interactions: ixRows.map((i) => ({

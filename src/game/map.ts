@@ -57,6 +57,7 @@ export const ZONES: Zone[] = [
   { id: "cinema", name: "Private Cinema", blurb: "Press play at the same moment.", x0: 40, y0: 17, x1: 56, y1: 28 },
   { id: "garden", name: "Secret Garden", blurb: "Something is hidden among the flowers.", x0: 3, y0: 3, x1: 19, y1: 14 },
   { id: "home", name: "Our Home", blurb: "A place that is already ours.", x0: 40, y0: 3, x1: 56, y1: 14 },
+  { id: "gallery", name: "Castle Library", blurb: "Three memories, waiting to be filled.", x0: 64, y0: 0, x1: 80, y1: 12 },
   { id: "hill", name: "Midnight Hill", blurb: "Where the year ends and another begins.", x0: 22, y0: 1, x1: 37, y1: 12 },
 ];
 
@@ -189,6 +190,10 @@ export function buildMap(): WorldMap {
   add({ kind: "lamp", tx: 33, ty: 3, w: 1, h: 1 });
   add({ kind: "bench", tx: 28, ty: 2, w: 2, h: 1 });
   add({ kind: "bench", tx: 30, ty: 2, w: 2, h: 1 });
+
+  // Library facade at the eastern edge of Midnight Hill; the door is used from outside.
+  fillRect(g, 29, 7, 36, 8, "path");
+  for (let y = 4; y <= 6; y++) for (let x = 34; x <= 36; x++) solid[y][x] = true;
 
   // --- forest ring around the island (kept off the paths)
   const protectedTile = (x: number, y: number) => g[y][x] === "path" || g[y][x] === "bridge" || g[y][x] === "wood" || solid[y][x];

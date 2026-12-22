@@ -40,6 +40,9 @@ export class GameBridge {
     lit: { host: false, guest: false }, celebration: false, nightfall: false,
   };
 
+  galleryUnlocked = false;
+  galleryCardOpen = false;
+
   /** Registered by the scene */
   scene: {
     showBubble(mine: boolean, text: string): void;
@@ -49,6 +52,7 @@ export class GameBridge {
     localEmote(emote: string): void;
     canInteract(): boolean;
     nearPartner(): boolean;
+    teleport(x: number, y: number, dir: Dir): void;
   } | null = null;
 
   /** Registered by React */

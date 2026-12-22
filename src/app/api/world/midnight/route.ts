@@ -4,13 +4,10 @@ import { presence, worldState } from "@/db/schema";
 import { getMe } from "@/lib/auth";
 import { MIDNIGHT_AT, REHEARSAL_MS, rehearsalAllowed, type MidnightState, type Role } from "@/lib/midnight";
 
+import { rehearsal } from "@/lib/midnight-server";
+
 export const dynamic = "force-dynamic";
 const keys = { host: "m007:2027:lantern:host", guest: "m007:2027:lantern:guest" };
-type Rehearsal = { at: number | null; lit: Record<Role, boolean> };
-const runtime = globalThis as typeof globalThis & { __swyMidnightRehearsal?: Rehearsal };
-function rehearsal() {
-  return runtime.__swyMidnightRehearsal ??= { at: null, lit: { host: false, guest: false } };
-}
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 async function state(req: Request): Promise<MidnightState> {
   if (rehearsalAllowed(process.env, req.url)) {
