@@ -4,6 +4,17 @@ Release target: **Dec 31 2026**. Rule: every mission ships *working functionalit
 
 Legend: ✅ done & evidenced · 🟡 partly done · ⬜ not started · ❌ cut
 
+## Current status — 22 December 2026
+
+**Built:** Pixel-art island, keyboard and touch controls, two-player movement sync, chat, couple interactions, and a persistent shared journal. The invitation-login fix is included: changing invitation codes updates only the stored invitation hashes and preserves player IDs and saved data. Host and guest login, rejection of old/invalid codes, and data preservation were [tested locally on PostgreSQL](INVITATION_TEST_RESULTS.md). The live Arena preview and the owner's Windows login have not been verified. The offline Midnight prototype is separate; its finale is not integrated here.
+
+**Next, in order:**
+1. **Local smoke test:** Start this version against a fresh local test database. Open Host and Guest in separate browser sessions and check that both can log in, see each other move, and keep journal entries after refresh.
+2. **Build the multiplayer Midnight finale (M007):** Shared countdown, midnight reveal and replay. Keep the bridge meeting and finale ahead of optional extras.
+3. **Find and verify free private hosting:** Validate the server and persistent PostgreSQL under the free tier without exposing private data. Test access, touch controls, sync and reconnect from two real devices on different networks. Rehearse the finale before launch.
+
+Café activities, the furnished home and cinema are later work. This repo hosts the source code; it is not a live game deployment.
+
 ## Priority tiers
 - **P0 (must ship):** invitation access, two players moving together, bridge meeting, plaza, Midnight Hill finale w/ countdown + fireworks + personal message + replay, persistence, mobile+desktop controls, hug/hold hands/sit/wave, chat.
 - **P1:** café questions, shared tree, journal, scheduled letters, synced cinema, home decoration, gifts, dancing.
@@ -16,7 +27,7 @@ Legend: ✅ done & evidenced · 🟡 partly done · ⬜ not started · ❌ cut
 - [x] Stack decision records (ADR-001 … ADR-003)
 - [x] CI workflow (typecheck, unit tests, build) — `.github/workflows/ci.yml`
 - [x] Database schema + auth foundation
-- [ ] Hosting smoke test on the production target (needs the owner's Railway/Cloudflare/GitHub access)
+- [ ] Hosting smoke test on a verified free, private target
 
 ### M002 — Core engine (Dec 23) 🟡 *(pulled forward)*
 - [x] Rendering, camera follow + zoom per device, depth sorting
@@ -71,4 +82,4 @@ See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 **Never cut:** the bridge meeting, Midnight Hill, replay, persistence.
 
 ## Operating budget decision
-Chosen tier: **$5–15 / month** (one small always-on Node host + managed Postgres, free static/CDN where possible). See ADR-003.
+**$0/month.** No provider has been selected or validated. The paid tier previously suggested in ADR-003 is not approved; do not start a paid service.
