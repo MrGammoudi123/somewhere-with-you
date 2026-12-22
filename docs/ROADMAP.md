@@ -6,12 +6,12 @@ Legend: ✅ done & evidenced · 🟡 partly done · ⬜ not started · ❌ cut
 
 ## Current status — 22 December 2026
 
-**Built:** Pixel-art island, keyboard and touch controls, two-player movement sync, chat, couple interactions, and a persistent shared journal. The invitation-login fix is included: changing invitation codes updates only the stored invitation hashes and preserves player IDs and saved data. Host and guest login, rejection of old/invalid codes, and data preservation were [tested locally on PostgreSQL](INVITATION_TEST_RESULTS.md). The live Arena preview and the owner's Windows login have not been verified. The offline Midnight prototype is separate; its finale is not integrated here.
+**Built:** Pixel-art island, keyboard and touch controls, two-player movement sync, chat, couple interactions, and a persistent shared journal. The invitation-login fix is included: changing invitation codes updates only the stored invitation hashes and preserves player IDs and saved data. Host and guest login, rejection of old/invalid codes, and data preservation were [tested locally on PostgreSQL](INVITATION_TEST_RESULTS.md). The owner reports successful Host/Guest login, shared movement and Journal on two browser sessions on one Windows PC. The offline Midnight prototype remains separate. This branch implements M007 in the existing multiplayer game; see [M007 rehearsal instructions](M007_MIDNIGHT.md) and [observed test results](M007_TEST_RESULTS.md).
 
 **Next, in order:**
-1. **Local smoke test:** Start this version against a fresh local test database. Open Host and Guest in separate browser sessions and check that both can log in, see each other move, and keep journal entries after refresh.
-2. **Build the multiplayer Midnight finale (M007):** Shared countdown, midnight reveal and replay. Keep the bridge meeting and finale ahead of optional extras.
-3. **Find and verify free private hosting:** Validate the server and persistent PostgreSQL under the free tier without exposing private data. Test access, touch controls, sync and reconnect from two real devices on different networks. Rehearse the finale before launch.
+1. **M007 private review:** Follow the exact [local rehearsal steps](M007_MIDNIGHT.md), review the reveal, and supply/approve the private message.
+2. **Verify on real devices:** Run two independent devices/networks and confirm the existing world and midnight sequence.
+3. **Find and verify free private hosting (not started here):** Validate the server and persistent PostgreSQL under the free tier without exposing private data. Test access, touch controls, sync and reconnect from two real devices on different networks. Rehearse the finale before launch.
 
 Café activities, the furnished home and cinema are later work. This repo hosts the source code; it is not a live game deployment.
 
@@ -63,13 +63,15 @@ Café activities, the furnished home and cinema are later work. This repo hosts 
 - [ ] Synced cinema (video URL + playback clock)
 - [ ] One co-op mini game (memory match)
 
-### M007 — Midnight experience (Dec 28) ⬜  **← highest priority**
-- [ ] Server-authoritative countdown to 2027-01-01T00:00 in the user's timezone
-- [ ] Hill atmosphere shift as midnight approaches
-- [ ] Fireworks (particles) + original music + personal message reveal
-- [ ] Key-to-home ceremony
-- [ ] Replay mode (`/replay`) if a disconnect happens
-- [ ] Rehearsal clock override for QA
+### M007 — Midnight experience (Dec 28) 🟡 **← private review pending**
+- [x] Fixed server-authoritative countdown to 2027-01-01T00:00 Africa/Tunis (23:00 UTC on Dec 31)
+- [x] Bridge halves and lantern-guided route; absence does not block event
+- [x] Hill nightfall, quiet beat, deterministic pixel fireworks and neutral placeholder reveal
+- [x] Symbolic keepsake key (no house unlock or home work)
+- [x] Late memory and local-only Replay finale button (no shared replay side effects)
+- [x] Explicit 60-second loopback-only rehearsal with disposable DB; in-memory flags
+- [x] Local production build, 21 unit tests, invitation regression and two-session browser rehearsal passed ([evidence](M007_TEST_RESULTS.md))
+- [ ] Owner approval of real message; optional original music; real-device/cross-network and live Arena verification
 
 ### M008 — QA (Dec 29) ⬜  · M009 — Release candidate (Dec 30) ⬜  · M010 — Launch (Dec 31) ⬜
 See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).

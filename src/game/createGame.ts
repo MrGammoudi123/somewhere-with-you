@@ -124,6 +124,7 @@ class WorldScene extends Phaser.Scene {
   keys!: { up: Phaser.Input.Keyboard.Key; down: Phaser.Input.Keyboard.Key; left: Phaser.Input.Keyboard.Key; right: Phaser.Input.Keyboard.Key; w: Phaser.Input.Keyboard.Key; a: Phaser.Input.Keyboard.Key; s: Phaser.Input.Keyboard.Key; d: Phaser.Input.Keyboard.Key };
   waterImgs: Phaser.GameObjects.Image[] = [];
   waterFrame = 0;
+  midnightTrail!: Phaser.GameObjects.Graphics;
   light!: Phaser.GameObjects.Rectangle;
   glows: Phaser.GameObjects.Image[] = [];
   fireflies: { s: Phaser.GameObjects.Image; ox: number; oy: number; p: number }[] = [];
@@ -173,6 +174,8 @@ class WorldScene extends Phaser.Scene {
       if (o.kind === "building") this.glows.push(this.add.image(o.tx * TILE + (o.w * TILE) / 2, bottom - 8, "glow").setScale(0.9).setBlendMode(Phaser.BlendModes.ADD).setDepth(9001).setAlpha(0));
     }
 
+    // Non-colliding pixel guide lights follow the existing walkable avenue around the fountain.
+    this.midnightTrail = this.add.graphics().setDepth(9004);
     // lighting overlay (multiply)
     this.light = this.add.rectangle(0, 0, MAP_W * TILE, MAP_H * TILE, 0xffffff).setOrigin(0).setDepth(9000).setBlendMode(Phaser.BlendModes.MULTIPLY);
 
@@ -355,9 +358,29 @@ class WorldScene extends Phaser.Scene {
       this.partner.bubble?.setVisible(false);
     }
 
+    // M007 guide: bridge halves and a continuous route around the plaza fountain.
+    const guide = this.midnightTrail;
+    guide.clear();
+    const route = [[29.5,35],[29.5,32],[29.5,29],[27.5,27],[27.5,24],[27.5,21],[29.5,19],[29.5,16],[29.5,13],[29.5,10],[29.5,7],[29.5,4.5]];
+    for (const [x,y] of route) {
+      const px = Math.round(x*TILE), py = Math.round(y*TILE);
+      guide.fillStyle(0xffc568, 0.16).fillRect(px-5,py-5,10,10);
+      guide.fillStyle(0xffe4a6, 0.95).fillRect(px-1,py-2,3,4);
+    }
+    for (const [i, role] of (["host","guest"] as const).entries()) {
+      const x = (28.5+i*2)*TILE, y = 37.5*TILE;
+      const lit = b.midnight.lit[role] || b.midnight.celebration;
+      guide.fillStyle(lit ? 0xffd17c : 0x63667c, 1).fillRect(x-4,y-5,8,10);
+      if (lit) guide.fillStyle(0xffe6aa, .3).fillRect(x-9,y-10,18,20);
+    }
+    if (b.midnight.celebration) for (const x of [26,28,30,32,34]) {
+      guide.fillStyle(0xffcd6b,.25).fillRect(x*TILE-7,4*TILE-7,14,14);
+      guide.fillStyle(0xffefb5,1).fillRect(x*TILE-2,4*TILE-3,4,6);
+    }
+
     // --- environment
     const now = new Date();
-    const hour = b.hourOverride ?? now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
+    const hour = (b.midnight.celebration || (b.midnight.nightfall && b.local.zone === "hill")) ? 0 : b.hourOverride ?? now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
     const { color, night } = lightAt(hour);
     this.light.setFillStyle(color);
     for (const g of this.glows) g.setAlpha(night * 0.55);

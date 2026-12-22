@@ -5,6 +5,7 @@ import { GameBridge } from "@/game/bridge";
 import { NetClient, type ChatMsg, type Prompt } from "@/game/net";
 import { ZONES } from "@/game/map";
 import Journal from "./Journal";
+import Midnight from "./Midnight";
 
 export type Info = {
   me: { id: number; role: "host" | "guest"; name: string; appearance: Appearance; onboarded: boolean };
@@ -277,6 +278,7 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
         </form>
       </div>
 
+      <Midnight role={info.me.role} zone={zone?.id ?? "arrival"} bridge={bridge} />
       {journal && <Journal onClose={() => setJournal(false)} />}
     </div>
   );
