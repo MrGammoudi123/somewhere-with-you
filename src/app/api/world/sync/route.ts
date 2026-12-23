@@ -1,11 +1,15 @@
 import { and, desc, eq, gt, gte, or } from "drizzle-orm";
 import { db } from "@/db";
-import { interactions, messages, presence } from "@/db/schema";
-import { getMe, getPartner } from "@/lib/auth";
-import { DIRS, EMOTES, PARTNER_TIMEOUT_MS, POSES, ZONE_IDS } from "@/lib/world";
+import { interactions, messages, players, presence } from "@/db/schema";
 import { GALLERY_DOOR, galleryCollides, gallerySpawn, inGallery } from "@/game/gallery";
-import { galleryUnlocked } from "@/lib/midnight-server";
 import { MAP_H, MAP_W, TILE, zoneAt } from "@/game/map";
+import { blocked, isSeat, nearestFree, roomAt } from "@/game/rooms";
+import { T } from "@/i18n/tn";
+import { readWorld, viewFor, type Role } from "@/lib/activities";
+import { countSharedMinute, revision, syncRows } from "@/lib/activities-server";
+import { getMe } from "@/lib/auth";
+import { galleryUnlocked, midnightState } from "@/lib/midnight-server";
+import { DIRS, EMOTES, PARTNER_TIMEOUT_MS, POSES, ZONE_IDS } from "@/lib/world";
 
 export const dynamic = "force-dynamic";
 
@@ -18,79 +22,88 @@ type Body = {
   zone?: string;
   emote?: string | null;
   sinceMsg?: number;
+  rev?: number;
 };
 
 const num = (v: unknown, lo: number, hi: number, fb: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fb);
+const zoneOf = (p: { x: number; y: number }) => roomAt(p)?.id ?? zoneAt(Math.floor(p.x / TILE), Math.floor(p.y / TILE))?.id ?? "wild";
 
 /**
- * One round-trip per tick: publish my state, receive my partner's state, new chat
- * messages and couple-interaction updates. (Transport is swappable for Colyseus later.)
+ * One round-trip per tick: publish my state, receive my partner's state, new chat messages,
+ * couple-interaction updates, the shared activities (only when they changed) and the
+ * midnight clock. Everything else that used to poll now rides on this request.
  */
 export async function POST(req: Request) {
   const me = await getMe();
-  if (!me) return Response.json({ error: "unauthorized" }, { status: 401 });
+  if (!me) return Response.json({ error: T.err.unauthorized }, { status: 401 });
   const b = (await req.json().catch(() => ({}))) as Body;
   const now = new Date();
+  const pose = POSES.includes(b.pose as never) ? (b.pose as string) : "none";
 
+  // --- position: rooms are disjoint regions, the library is gated by the server clock
   const requested = { x: num(b.x, 0, Number.MAX_SAFE_INTEGER, 0), y: num(b.y, 0, Number.MAX_SAFE_INTEGER, 0) };
-  const roomRequested = inGallery(requested) || b.zone === "gallery";
-  const unlocked = roomRequested && galleryUnlocked(req);
-  const safeRoom = roomRequested && unlocked && inGallery(requested) && !galleryCollides(requested);
-  const correction = roomRequested && !safeRoom
-    ? unlocked ? gallerySpawn(me.role === "guest" ? "guest" : "host") : { ...GALLERY_DOOR, dir: "down" as const }
-    : null;
-  const pos = correction ?? (safeRoom ? requested : {
-    x: num(b.x, 0, MAP_W * TILE, 0), y: num(b.y, 0, MAP_H * TILE, 0),
-  });
-  const zone = inGallery(pos) ? "gallery" : roomRequested
-    ? zoneAt(Math.floor(pos.x / TILE), Math.floor(pos.y / TILE))?.id ?? "wild"
-    : ZONE_IDS.includes(b.zone as never) ? (b.zone as string) : "wild";
+  const galleryRequested = inGallery(requested) || b.zone === "gallery";
+  const room = roomAt(requested);
+  let correction: { x: number; y: number; dir: string } | null = null;
+  if (galleryRequested) {
+    const open = galleryUnlocked(req);
+    const safe = open && inGallery(requested) && (!galleryCollides(requested) || isSeat(requested));
+    if (!safe) correction = open ? gallerySpawn(me.role as Role) : { ...GALLERY_DOOR, dir: "down" };
+  }
+  let pos = correction ?? (room ? requested : { x: num(requested.x, 0, MAP_W * TILE, 0), y: num(requested.y, 0, MAP_H * TILE, 0) });
+  // Nobody stands inside a wall: seats and couple animations are the only allowed overlaps.
+  if (!correction && !pose.includes("-") && !isSeat(pos) && blocked(pos)) {
+    const free = nearestFree(pos);
+    correction = { ...free, dir: DIRS.includes(b.dir as never) ? (b.dir as string) : "down" };
+    pos = free;
+  }
+  const place = { x: pos.x, y: pos.y };
+  const claimed = ZONE_IDS.includes(b.zone as never) ? (b.zone as string) : "wild";
   const set = {
-    ...pos,
+    ...place,
     dir: correction?.dir ?? (DIRS.includes(b.dir as never) ? (b.dir as string) : "down"),
     moving: !correction && !!b.moving,
-    pose: !correction && POSES.includes(b.pose as never) ? (b.pose as string) : "none",
-    zone,
+    pose: correction ? "none" : pose,
+    zone: correction || roomAt(place) ? zoneOf(place) : claimed,
     updatedAt: now,
     ...(b.emote && EMOTES.includes(b.emote as never) ? { emote: b.emote, emoteAt: now } : {}),
   };
-  await db
-    .insert(presence)
-    .values({ playerId: me.id, ...set })
-    .onConflictDoUpdate({ target: presence.playerId, set });
-
-  const partner = await getPartner(me);
-  let partnerOut = null;
-  if (partner) {
-    const [pp] = await db.select().from(presence).where(eq(presence.playerId, partner.id)).limit(1);
-    if (pp) {
-      partnerOut = {
-        name: partner.name,
-        appearance: partner.appearance,
-        online: now.getTime() - pp.updatedAt.getTime() < PARTNER_TIMEOUT_MS,
-        x: pp.x,
-        y: pp.y,
-        dir: pp.dir,
-        moving: pp.moving,
-        pose: pp.pose,
-        zone: pp.zone,
-        emote: pp.emote,
-        emoteAt: pp.emoteAt?.getTime() ?? 0,
-      };
-    }
-  }
 
   const since = typeof b.sinceMsg === "number" ? b.sinceMsg : 0;
-  const msgRows = since
-    ? await db.select().from(messages).where(gt(messages.id, since)).orderBy(messages.id).limit(50)
-    : (await db.select().from(messages).orderBy(desc(messages.id)).limit(30)).reverse();
+  const partnerRole = me.role === "host" ? "guest" : "host";
+  const [, partnerRows, msgRows, ixRows, rows] = await Promise.all([
+    db.insert(presence).values({ playerId: me.id, ...set }).onConflictDoUpdate({ target: presence.playerId, set }),
+    db.select({ p: players, at: presence }).from(players).innerJoin(presence, eq(presence.playerId, players.id)).where(eq(players.role, partnerRole)).limit(1),
+    since
+      ? db.select().from(messages).where(gt(messages.id, since)).orderBy(messages.id).limit(50)
+      : db.select().from(messages).orderBy(desc(messages.id)).limit(30).then((r) => r.reverse()),
+    db.select().from(interactions)
+      .where(and(or(eq(interactions.fromId, me.id), eq(interactions.toId, me.id)), gte(interactions.createdAt, new Date(now.getTime() - 60_000))))
+      .orderBy(interactions.id),
+    syncRows(),
+  ]);
 
-  const ixRows = await db
-    .select()
-    .from(interactions)
-    .where(and(or(eq(interactions.fromId, me.id), eq(interactions.toId, me.id)), gte(interactions.createdAt, new Date(now.getTime() - 60_000))))
-    .orderBy(interactions.id);
+  let partnerOut = null;
+  const mate = partnerRows[0];
+  if (mate) {
+    const { p, at } = mate;
+    partnerOut = {
+      name: p.name,
+      appearance: p.appearance,
+      online: now.getTime() - at.updatedAt.getTime() < PARTNER_TIMEOUT_MS,
+      x: at.x,
+      y: at.y,
+      dir: at.dir,
+      moving: at.moving,
+      pose: at.pose,
+      zone: at.zone,
+      emote: at.emote,
+      emoteAt: at.emoteAt?.getTime() ?? 0,
+    };
+    if (partnerOut.online) await countSharedMinute(rows, now);
+  }
 
+  const rev = revision(rows);
   return Response.json({
     t: now.getTime(),
     correction,
@@ -106,5 +119,8 @@ export async function POST(req: Request) {
       createdAt: i.createdAt.getTime(),
       resolvedAt: i.resolvedAt?.getTime() ?? null,
     })),
+    midnight: midnightState(req, rows),
+    rev,
+    ...(b.rev === rev ? {} : { world: viewFor(readWorld(rows), me.role as Role) }),
   });
 }

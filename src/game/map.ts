@@ -28,7 +28,13 @@ export type ObjectKind =
   | "building"
   | "hedge"
   | "rock"
-  | "bush";
+  | "bush"
+  | "plot"
+  | "sign"
+  | "reed"
+  | "jasmine"
+  | "picnic"
+  | "boat";
 
 export type MapObject = {
   kind: ObjectKind;
@@ -41,9 +47,7 @@ export type MapObject = {
 };
 
 export type Zone = {
-  id: string;
-  name: string;
-  blurb: string;
+  id: string; // display names live in src/i18n/tn.ts
   x0: number;
   y0: number;
   x1: number;
@@ -51,14 +55,15 @@ export type Zone = {
 };
 
 export const ZONES: Zone[] = [
-  { id: "arrival", name: "The Arrival Bridge", blurb: "Where every story here begins.", x0: 24, y0: 31, x1: 35, y1: 43 },
-  { id: "plaza", name: "Central Plaza", blurb: "Every path leads back here.", x0: 21, y0: 18, x1: 38, y1: 30 },
-  { id: "cafe", name: "The Midnight Café", blurb: "Two chairs, two cups, endless questions.", x0: 4, y0: 17, x1: 19, y1: 28 },
-  { id: "cinema", name: "Private Cinema", blurb: "Press play at the same moment.", x0: 40, y0: 17, x1: 56, y1: 28 },
-  { id: "garden", name: "Secret Garden", blurb: "Something is hidden among the flowers.", x0: 3, y0: 3, x1: 19, y1: 14 },
-  { id: "home", name: "Our Home", blurb: "A place that is already ours.", x0: 40, y0: 3, x1: 56, y1: 14 },
-  { id: "gallery", name: "Castle Library", blurb: "Three memories, waiting to be filled.", x0: 64, y0: 0, x1: 80, y1: 12 },
-  { id: "hill", name: "Midnight Hill", blurb: "Where the year ends and another begins.", x0: 22, y0: 1, x1: 37, y1: 12 },
+  { id: "arrival", x0: 24, y0: 31, x1: 35, y1: 43 },
+  { id: "plaza", x0: 21, y0: 18, x1: 38, y1: 30 },
+  { id: "cafe", x0: 4, y0: 17, x1: 19, y1: 28 },
+  { id: "cinema", x0: 40, y0: 17, x1: 56, y1: 28 },
+  { id: "garden", x0: 3, y0: 3, x1: 19, y1: 14 },
+  { id: "home", x0: 40, y0: 3, x1: 56, y1: 14 },
+  { id: "pier", x0: 44, y0: 29, x1: 54, y1: 39 },
+  { id: "gallery", x0: 64, y0: 0, x1: 80, y1: 12 },
+  { id: "hill", x0: 22, y0: 1, x1: 37, y1: 12 },
 ];
 
 export const SPAWNS = {
@@ -120,6 +125,10 @@ export function buildMap(): WorldMap {
   fillRect(g, 47, 12, 48, 23, "path"); // cinema road north to home
   fillRect(g, 38, 9, 47, 10, "path"); // home entrance
 
+  // quiet pier: a lane down from the cinema road, then planks out over the water
+  fillRect(g, 48, 25, 49, 34, "path");
+  fillRect(g, 47, 35, 50, 38, "wood");
+
   // garden pond & lawn
   fillRect(g, 6, 4, 9, 7, "water");
   fillRect(g, 14, 5, 17, 7, "flowers");
@@ -151,7 +160,7 @@ export function buildMap(): WorldMap {
   // path tiles in front of doors
   fillRect(g, 11, 23, 12, 24, "path");
   fillRect(g, 47, 23, 48, 24, "path");
-  fillRect(g, 47, 10, 47, 11, "path");
+  fillRect(g, 47, 10, 48, 10, "path");
 
   // --- plaza fountain (centre), benches, lamps
   add({ kind: "fountain", tx: 28, ty: 23, w: 4, h: 3 });
@@ -172,7 +181,7 @@ export function buildMap(): WorldMap {
     add({ kind: "hedge", tx: 2, ty: y, w: 1, h: 1 });
     add({ kind: "hedge", tx: 20, ty: y, w: 1, h: 1 });
   }
-  add({ kind: "sakura", tx: 14, ty: 8, w: 2, h: 1 }); // the tree you will plant together lives near here
+  add({ kind: "plot", tx: 14, ty: 8, w: 2, h: 1 }); // the shared tree (M007.2)
   add({ kind: "sakura", tx: 4, ty: 10, w: 2, h: 1 });
   add({ kind: "sakura", tx: 17, ty: 4, w: 2, h: 1 });
   add({ kind: "bench", tx: 6, ty: 9, w: 2, h: 1 });
@@ -185,6 +194,22 @@ export function buildMap(): WorldMap {
   add({ kind: "bush", tx: 43, ty: 10, w: 1, h: 1 });
   add({ kind: "bush", tx: 51, ty: 10, w: 1, h: 1 });
 
+  add({ kind: "jasmine", tx: 42, ty: 9, w: 1, h: 1 });
+  add({ kind: "jasmine", tx: 52, ty: 9, w: 1, h: 1 });
+
+  // --- pier, signposts and a picnic in the west meadow
+  add({ kind: "lamp", tx: 46, ty: 34, w: 1, h: 1 });
+  add({ kind: "lamp", tx: 51, ty: 34, w: 1, h: 1 });
+  add({ kind: "bench", tx: 52, ty: 32, w: 2, h: 1 });
+  add({ kind: "boat", tx: 51, ty: 37, w: 2, h: 1 });
+  add({ kind: "sign", tx: 20, ty: 25, w: 1, h: 1, variant: "cafe" });
+  add({ kind: "sign", tx: 39, ty: 25, w: 1, h: 1, variant: "cinema" });
+  add({ kind: "sign", tx: 50, ty: 26, w: 1, h: 1, variant: "pier" });
+  add({ kind: "sign", tx: 13, ty: 16, w: 1, h: 1, variant: "garden" });
+  add({ kind: "sign", tx: 46, ty: 14, w: 1, h: 1, variant: "home" });
+  add({ kind: "picnic", tx: 9, ty: 31, w: 3, h: 2 }, false);
+  for (const [rx, ry] of [[3, 35], [9, 35], [17, 35], [22, 35], [37, 35], [42, 35], [55, 35], [5, 40], [14, 40], [21, 40], [38, 40], [45, 40], [53, 40]]) add({ kind: "reed", tx: rx, ty: ry, w: 1, h: 1 }, false);
+
   // --- hill: summit lanterns + pines framing the view
   add({ kind: "lamp", tx: 26, ty: 3, w: 1, h: 1 });
   add({ kind: "lamp", tx: 33, ty: 3, w: 1, h: 1 });
@@ -196,7 +221,8 @@ export function buildMap(): WorldMap {
   for (let y = 4; y <= 6; y++) for (let x = 34; x <= 36; x++) solid[y][x] = true;
 
   // --- forest ring around the island (kept off the paths)
-  const protectedTile = (x: number, y: number) => g[y][x] === "path" || g[y][x] === "bridge" || g[y][x] === "wood" || solid[y][x];
+  const keepClear = (x: number, y: number) => x >= 7 && x <= 13 && y >= 29 && y <= 34; // picnic lawn
+  const protectedTile = (x: number, y: number) => keepClear(x, y) || g[y][x] === "path" || g[y][x] === "bridge" || g[y][x] === "wood" || solid[y][x];
   for (let y = 0; y < MAP_H; y++) {
     for (let x = 0; x < MAP_W; x++) {
       const edge = x < 2 || x > MAP_W - 3 || y < 1;

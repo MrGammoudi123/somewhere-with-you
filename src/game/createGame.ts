@@ -1,464 +1,701 @@
 import Phaser from "phaser";
-import { buildMap, collides, MAP_H, MAP_W, TILE, zoneAt, type WorldMap } from "./map";
-import { FRAMES, FRAME_H, makeBuilding, makeCharacterSheet, makeGround, makeProps } from "./art";
-import { GALLERY, GALLERY_DOOR, galleryCollides, inGallery } from "./gallery";
-import { drawGallery, drawLibraryDoor } from "./gallery-art";
-import type { CoupleKind, Dir, GameBridge } from "./bridge";
+import { gardenFlowers, MAX_FLOWERS, TASK_STEPS, treeStage, tunisDay, type WorldView } from "@/lib/activities";
+import { audio, type Ambience } from "./audio";
+import { Avatar } from "./avatar";
+import type { CoupleKind, Dir, GameBridge, HudState } from "./bridge";
+import { FRAME_H, makeCharacterSheet } from "./character";
+import { danceAt, DANCE_MS, FLOWER_MS, HUG_MS, linkTarget, shootingStar } from "./couple";
+import { HEART, HORIZON, makeInteriors, ROOM_LIGHT, VISTA_EXTRA, type Light } from "./interiors";
+import { LightMap } from "./light";
+import { hash2, MAP_H, MAP_W, TILE, zoneAt } from "./map";
+import { addTexture, canvas, dither, R } from "./pixels";
+import { FACADE_H, makeFacades, makeProps, VARIANTS } from "./props";
+import { actionAt, blocked, islandMap, nearestFree, roomAt, ROOMS, roomSpawn, seatNear, TREE_PLOT, type Point, type Room, type RoomId, type Seat } from "./rooms";
+import { CASTLE_TRAIL, makeGround, TRAIL, WATER_FRAMES } from "./terrain";
 
 const SPEED = 62; // native px / second
 const EMOJI: Record<string, string> = { wave: "👋", heart: "❤️", laugh: "😂", flower: "🌸", sparkle: "✨", sleepy: "💤" };
+type RGB = [number, number, number];
 
-/** [hour, rgb] keyframes for the multiply light overlay */
-const LIGHT: [number, [number, number, number]][] = [
-  [0, [0x34, 0x3e, 0x78]],
-  [5, [0x38, 0x42, 0x7e]],
-  [6.5, [0xd8, 0xa0, 0xb0]],
-  [8, [255, 255, 255]],
-  [17, [255, 255, 255]],
-  [18.5, [255, 186, 140]],
-  [20, [0x86, 0x68, 0xa8]],
-  [21.5, [0x38, 0x42, 0x7e]],
-  [24, [0x34, 0x3e, 0x78]],
+/** [hour, rgb] keyframes for the ambient light. Nights stay blue and readable, never black. */
+const SKY: [number, RGB][] = [
+  [0, [84, 92, 156]], [5, [88, 96, 160]], [6.5, [232, 178, 186]], [8, [255, 252, 246]], [10, [255, 255, 255]], [16.5, [255, 255, 255]],
+  [18, [255, 204, 160]], [19.2, [214, 146, 162]], [20.5, [124, 112, 178]], [21.5, [88, 96, 160]], [24, [84, 92, 156]],
 ];
-
-function lightAt(hour: number): { color: number; night: number } {
-  for (let i = 0; i < LIGHT.length - 1; i++) {
-    const [h0, c0] = LIGHT[i], [h1, c1] = LIGHT[i + 1];
-    if (hour >= h0 && hour <= h1) {
-      const t = (hour - h0) / (h1 - h0);
-      const c = c0.map((v, k) => Math.round(v + (c1[k] - v) * t));
-      const lum = (c[0] + c[1] + c[2]) / (3 * 255);
-      return { color: (c[0] << 16) | (c[1] << 8) | c[2], night: Math.max(0, Math.min(1, (0.95 - lum) / 0.45)) };
-    }
-  }
-  return { color: 0xffffff, night: 0 };
+function skyAt(hour: number): { c: RGB; night: number } {
+  const i = Math.max(0, Math.min(SKY.length - 2, SKY.findIndex(([h], k) => hour >= h && hour <= (SKY[k + 1]?.[0] ?? 24))));
+  const [h0, a] = SKY[i], [h1, b] = SKY[i + 1], t = (hour - h0) / (h1 - h0);
+  const c = a.map((v, k) => v + (b[k] - v) * t) as RGB;
+  return { c, night: Math.max(0, Math.min(1, (0.93 - (c[0] + c[1] + c[2]) / 765) / 0.4)) };
 }
 
-class Avatar {
-  sprite: Phaser.GameObjects.Sprite;
-  shadow: Phaser.GameObjects.Ellipse;
-  label: Phaser.GameObjects.Text;
-  bubble?: Phaser.GameObjects.Text;
-  bubbleTimer?: Phaser.Time.TimerEvent;
-  waveUntil = 0;
-  x: number;
-  y: number;
-  dir: Dir = "down";
-
-  constructor(private scene: Phaser.Scene, public key: string, name: string, x: number, y: number) {
-    this.x = x;
-    this.y = y;
-    this.shadow = scene.add.ellipse(x, y, 10, 4, 0x000000, 0.28).setDepth(y - 1);
-    this.sprite = scene.add.sprite(x, y, key, 0).setOrigin(0.5, 1);
-    this.label = scene.add
-      .text(x, y - FRAME_H - 3, name, { fontFamily: "ui-rounded, system-ui, sans-serif", fontSize: "7px", color: "#ffffff", stroke: "#2a2145", strokeThickness: 2 })
-      .setOrigin(0.5, 1)
-      .setResolution(4);
-    this.label.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
-  }
-
-  frameFor(pose: string, dir: Dir, moving: boolean, t: number): number {
-    if (pose === "hug-a") return FRAMES.hugA;
-    if (pose === "hug-b") return FRAMES.hugB;
-    if (pose === "hands-a") return FRAMES.handsA;
-    if (pose === "hands-b") return FRAMES.handsB;
-    if (pose === "sit") return FRAMES.sit;
-    if (t < this.waveUntil) return Math.floor(t / 220) % 2 ? FRAMES.wave : FRAMES.down;
-    const base = FRAMES[dir];
-    return base + (moving ? [0, 1, 0, 3][Math.floor(t / 140) % 4] : 0);
-  }
-
-  render(pose: string, dir: Dir, moving: boolean, t: number) {
-    this.dir = dir;
-    this.sprite.setPosition(Math.round(this.x), Math.round(this.y));
-    this.sprite.setFrame(this.frameFor(pose, dir, moving, t));
-    this.sprite.setDepth(this.y);
-    this.shadow.setPosition(Math.round(this.x), Math.round(this.y) - 1).setDepth(this.y - 1);
-    // idle breathing
-    const breathe = !moving && pose === "none" ? 1 + Math.sin(t / 450) * 0.025 : 1;
-    this.sprite.setScale(1, breathe);
-    const lift = pose === "sit" ? 8 : 0;
-    this.label.setPosition(Math.round(this.x), Math.round(this.y) - FRAME_H - 2 + lift).setDepth(9500);
-    if (this.bubble) this.bubble.setPosition(Math.round(this.x), Math.round(this.y) - FRAME_H - 11 + lift).setDepth(9600);
-  }
-
-  say(text: string) {
-    this.bubble?.destroy();
-    this.bubbleTimer?.remove();
-    this.bubble = this.scene.add
-      .text(this.x, this.y - FRAME_H - 11, text, {
-        fontFamily: "ui-rounded, system-ui, sans-serif",
-        fontSize: "7px",
-        color: "#3a2a55",
-        backgroundColor: "#fffaf0",
-        padding: { x: 3, y: 2 },
-        wordWrap: { width: 84 },
-        align: "center",
-      })
-      .setOrigin(0.5, 1)
-      .setResolution(4);
-    this.bubble.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
-    this.bubbleTimer = this.scene.time.delayedCall(Math.min(9000, 2800 + text.length * 70), () => {
-      this.bubble?.destroy();
-      this.bubble = undefined;
-    });
-  }
-
-  destroy() {
-    this.sprite.destroy();
-    this.shadow.destroy();
-    this.label.destroy();
-    this.bubble?.destroy();
-  }
-}
+type Mote = { s: Phaser.GameObjects.Image; ox: number; oy: number; p: number };
 
 class WorldScene extends Phaser.Scene {
-  bridge!: GameBridge;
-  map!: WorldMap;
-  me!: Avatar;
-  partner?: Avatar;
-  partnerKey = "";
-  partnerName = "";
-  pose = "none";
-  poseUntil = 0;
-  dir: Dir = "down";
-  moving = false;
-  keys!: { up: Phaser.Input.Keyboard.Key; down: Phaser.Input.Keyboard.Key; left: Phaser.Input.Keyboard.Key; right: Phaser.Input.Keyboard.Key; w: Phaser.Input.Keyboard.Key; a: Phaser.Input.Keyboard.Key; s: Phaser.Input.Keyboard.Key; d: Phaser.Input.Keyboard.Key };
-  waterImgs: Phaser.GameObjects.Image[] = [];
-  waterFrame = 0;
-  midnightTrail!: Phaser.GameObjects.Graphics;
-  light!: Phaser.GameObjects.Rectangle;
-  glows: Phaser.GameObjects.Image[] = [];
-  fireflies: { s: Phaser.GameObjects.Image; ox: number; oy: number; p: number }[] = [];
-  petals: { s: Phaser.GameObjects.Image; vy: number; ph: number }[] = [];
-  lastEmoteAt = -1;
-  lastZone = "";
-  zoneTimer = 0;
-  room = false;
-  islandMask!: Phaser.GameObjects.Rectangle;
+  private b!: GameBridge;
+  private me!: Avatar;
+  private partner?: Avatar;
+  private partnerKey = "";
+  private pose = "none";
+  private poseUntil = 0;
+  private dir: Dir = "down";
+  private moving = false;
+  private seat: Seat | null = null;
+  private keys!: Record<string, Phaser.Input.Keyboard.Key>;
+  private room: Room | null = null;
+  private island: (Phaser.GameObjects.Image | Phaser.GameObjects.Graphics)[] = [];
+  /** Scenery that never moves: only what the camera can see is drawn. */
+  private statics: { o: Phaser.GameObjects.Image; l: number; t: number; r: number; b: number }[] = [];
+  private roomArt: { id: RoomId; o: Phaser.GameObjects.Image }[] = [];
+  private cullTimer = 0;
+  private lightmap!: LightMap;
+  private lamps: Light[] = [];
+  private halos: Phaser.GameObjects.Image[] = [];
+  private glints: Mote[] = [];
+  private fireflies: Mote[] = [];
+  private butterflies: Mote[] = [];
+  private petals: { s: Phaser.GameObjects.Image; vy: number; ph: number }[] = [];
+  private stars: Phaser.GameObjects.Image[] = [];
+  private sky!: Phaser.GameObjects.Graphics;
+  private bothSince = 0;
+  private flames: { s: Phaser.GameObjects.Image; on: () => boolean }[] = [];
+  private frameTick = 0;
+  private lastEmoteAt = -1;
+  private lastZone = "";
+  private zoneTimer = 0;
+  private stepTimer = 0;
+  private idleTimer = 0;
+  private night = 0;
+  // shared-state visuals
+  private seen?: WorldView;
+  private tree!: Phaser.GameObjects.Image;
+  private blooms: Phaser.GameObjects.Image[] = [];
+  private fairy: Phaser.GameObjects.Image[] = [];
+  private wip!: Phaser.GameObjects.Image;
+  private served!: Phaser.GameObjects.Image;
+  private deco: Record<string, Phaser.GameObjects.Image> = {};
+  private vase!: Phaser.GameObjects.Image;
+  private bridgeLamps: Record<"host" | "guest", Phaser.GameObjects.Image> = {} as never;
+  private arrows: Phaser.GameObjects.Image[] = [];
+  // couple state
+  private link: { role: "a" | "b"; since: number; lost: number; ox: number; oy: number } | null = null;
+  private dance: { start: number; ax: number; ay: number; lead: boolean } | null = null;
+  private hands!: Phaser.GameObjects.Image;
+  private workUntil = 0;
 
   constructor() {
     super("world");
   }
 
   create() {
-    this.bridge = this.registry.get("bridge") as GameBridge;
-    const b = this.bridge;
-    this.map = buildMap();
-    this.textures.each((t: Phaser.Textures.Texture) => t.setFilter(Phaser.Textures.FilterMode.NEAREST), this);
-
-    makeGround(this, this.map);
-    makeProps(this);
-    this.add.image(0, 0, "ground").setOrigin(0).setDepth(-10);
-
-    this.map.ground.forEach((row, ty) =>
-      row.forEach((k, tx) => {
-        if (k === "water") this.waterImgs.push(this.add.image(tx * TILE, ty * TILE, "water0").setOrigin(0).setDepth(-9));
-      }),
-    );
-    this.time.addEvent({
-      delay: 380,
-      loop: true,
-      callback: () => {
-        this.waterFrame = (this.waterFrame + 1) % 4;
-        for (const w of this.waterImgs) w.setTexture(`water${this.waterFrame}`);
-      },
-    });
-
-    for (const o of this.map.objects) {
-      let key: string = o.kind;
-      if (o.kind === "building") {
-        key = `bld-${o.variant}`;
-        if (!this.textures.exists(key)) makeBuilding(this, key, o.variant!, o.w, o.h);
-      }
-      const bottom = (o.ty + o.h) * TILE;
-      const img = this.add.image(o.tx * TILE, bottom, key).setOrigin(0, 1);
-      img.setDepth(o.kind === "building" ? bottom - TILE : bottom);
-      if (o.kind === "lamp") this.glows.push(this.add.image(o.tx * TILE + 8, bottom - 22, "glow").setBlendMode(Phaser.BlendModes.ADD).setDepth(9001).setAlpha(0));
-      if (o.kind === "building") this.glows.push(this.add.image(o.tx * TILE + (o.w * TILE) / 2, bottom - 8, "glow").setScale(0.9).setBlendMode(Phaser.BlendModes.ADD).setDepth(9001).setAlpha(0));
-    }
-
-    drawLibraryDoor(this);
-    drawGallery(this);
-    // Keep the separate room isolated even on screens wider than its camera view.
-    this.islandMask = this.add.rectangle(-2048,-2048,GALLERY.x+2048,4096,0x1d2342).setOrigin(0).setDepth(9998).setVisible(false);
-
-    // Non-colliding pixel guide lights follow the existing walkable avenue around the fountain.
-    this.midnightTrail = this.add.graphics().setDepth(9004);
-    // lighting overlay (multiply)
-    this.light = this.add.rectangle(0, 0, MAP_W * TILE, MAP_H * TILE, 0xffffff).setOrigin(0).setDepth(9000).setBlendMode(Phaser.BlendModes.MULTIPLY);
-
-    // ambient: fireflies + falling sakura petals
-    for (let i = 0; i < 42; i++) {
-      const ox = 20 + Math.random() * (MAP_W * TILE - 40), oy = 20 + Math.random() * (34 * TILE);
-      const s = this.add.image(ox, oy, "firefly").setBlendMode(Phaser.BlendModes.ADD).setDepth(9002).setAlpha(0);
-      this.fireflies.push({ s, ox, oy, p: Math.random() * 10 });
-    }
-    for (let i = 0; i < 26; i++) {
-      const s = this.add.image(0, 0, "petal").setDepth(9003).setAlpha(0.9);
-      this.petals.push({ s, vy: 7 + Math.random() * 9, ph: Math.random() * 10 });
-    }
-
-    // avatars
-    makeCharacterSheet(this, "char-me", b.me.appearance);
-    this.textures.get("char-me").setFilter(Phaser.Textures.FilterMode.NEAREST);
-    this.me = new Avatar(this, "char-me", b.me.name, b.local.x, b.local.y);
-    this.dir = b.local.dir;
-
-    this.room = inGallery(b.local);
+    this.b = this.registry.get("bridge") as GameBridge;
+    const b = this.b, map = islandMap();
     this.cameras.main.setRoundPixels(true);
-    this.updateCameraBounds();
-    this.scale.on("resize", () => this.updateCameraBounds());
+
+    // --- island
+    const water = makeGround(this, map);
+    makeProps(this);
+    makeFacades(this);
+    this.tinyTextures();
+    const isle = <T extends Phaser.GameObjects.Image | Phaser.GameObjects.Graphics>(o: T) => { this.island.push(o); return o; };
+    isle(this.add.image(0, 0, "ground").setOrigin(0).setDepth(-10));
+    const waves = water.map((r, i) => {
+      const s = this.add.image(r.x, r.y, `water-${i}-0`).setOrigin(0).setDepth(-9);
+      this.statics.push({ o: s, l: r.x, r: r.x + r.w, t: r.y, b: r.y + r.h });
+      return s;
+    });
+    let fountain: Phaser.GameObjects.Image | null = null;
+
+    for (const o of map.objects) {
+      const cx = o.tx * TILE + (o.w * TILE) / 2, by = (o.ty + o.h) * TILE;
+      const put = (key: string, dy = 0, depth = by) => {
+        const s = this.add.image(cx, by + dy, key).setOrigin(0.5, 1).setDepth(depth);
+        this.statics.push({ o: s, l: cx - s.width / 2, r: cx + s.width / 2, t: by + dy - s.height, b: by + dy });
+        return s;
+      };
+      const v = Math.floor(hash2(o.tx, o.ty, 77) * VARIANTS);
+      switch (o.kind) {
+        case "tree": case "pine": case "sakura": case "hedge": put(`${o.kind}-${v}`); break;
+        case "building":
+          put(`bld-${o.variant}`, 0, by - 4);
+          this.lamps.push({ x: cx - o.w * 5, y: by - 26, r: 46, c: "warm", a: 0.75 }, { x: cx + o.w * 5, y: by - 26, r: 46, c: "warm", a: 0.75 }, { x: cx, y: by - FACADE_H[o.variant ?? "home"] * 0.62, r: 40, c: "warm", a: 0.5 });
+          break;
+        case "lamp":
+          put("lamp");
+          this.lamps.push({ x: cx, y: by - 30, r: 68, c: "warm", a: 0.92, flicker: 0.35 });
+          this.halos.push(isle(this.add.image(cx, by - 32, "halo").setBlendMode(Phaser.BlendModes.ADD).setDepth(9001).setAlpha(0)));
+          break;
+        case "fountain":
+          fountain = put("fountain-0", 4, by - 2);
+          this.lamps.push({ x: cx, y: by - 24, r: 58, c: "cool", a: 0.5 });
+          break;
+        case "plot": break; // the living tree is drawn from shared state
+        case "picnic": put("picnic", 0, by - 34); break;
+        case "boat": this.boat = put("boat", 6, by - 14); break;
+        default: put(o.kind);
+      }
+    }
+    isle(this.add.image(ROOMS.gallery.door.x, 114, "castle").setOrigin(0.5, 1).setDepth(112));
+    this.lamps.push({ x: 568, y: 74, r: 46, c: "warm", a: 0.8 }, { x: 548, y: 62, r: 24, c: "warm", a: 0.7 }, { x: 590, y: 62, r: 24, c: "warm", a: 0.7 });
+    for (const [x, y] of [...TRAIL, ...CASTLE_TRAIL]) this.lamps.push({ x: x * TILE, y: y * TILE, r: 19, c: "warm", a: 0.6 });
+    for (const [i, role] of (["host", "guest"] as const).entries()) this.bridgeLamps[role] = isle(this.add.image(i ? 505 : 455, 602, "lantern-off").setOrigin(0.5, 1).setDepth(602));
+
+    // --- the shared garden
+    this.tree = isle(this.add.image(TREE_PLOT.x, TREE_PLOT.y + 8, "tree-s0").setOrigin(0.5, 1).setDepth(TREE_PLOT.y));
+    const beds: Point[] = [];
+    for (let ty = 4; ty <= 13; ty++) for (let tx = 3; tx <= 19; tx++) {
+      if (map.solid[ty][tx] || map.ground[ty][tx] === "path" || map.ground[ty][tx] === "water" || (Math.abs(tx - 14.5) < 2 && Math.abs(ty - 8) < 2)) continue;
+      beds.push({ x: tx * TILE + 3 + hash2(tx, ty, 78) * 9, y: ty * TILE + 8 + hash2(tx, ty, 79) * 7 });
+    }
+    beds.sort((p, q) => hash2(Math.round(p.x), Math.round(p.y), 80) - hash2(Math.round(q.x), Math.round(q.y), 80));
+    this.blooms = beds.slice(0, MAX_FLOWERS).map((p, i) => isle(this.add.image(p.x, p.y, `bloom-${i % 4}`).setOrigin(0.5, 1).setDepth(p.y).setVisible(false)));
+    this.fairy = Array.from({ length: 9 }, (_, i) => isle(this.add.image(TREE_PLOT.x - 30 + i * 7.5, TREE_PLOT.y - 44 + Math.sin(i * 0.8) * 9 + (i % 2) * 5, "dot").setTint([0xffe27a, 0xff9ac0, 0x9fd0ff][i % 3]).setScale(1.5).setDepth(9002).setVisible(false)));
+
+    // --- ambience
+    for (let i = 0; i < 46; i++) {
+      const s = isle(this.add.image(0, 0, "dot").setBlendMode(Phaser.BlendModes.ADD).setDepth(9002).setAlpha(0).setTint(i % 4 ? 0xe6ff8f : 0xffe08a));
+      this.fireflies.push({ s, ox: 24 + hash2(i, 1, 81) * (MAP_W * TILE - 48), oy: 24 + hash2(i, 2, 81) * 33 * TILE, p: hash2(i, 3, 81) * 10 });
+    }
+    for (let i = 0; i < 40; i++) {
+      const lampX = [440, 520, 744, 824][i % 4], reflect = i < 20;
+      const ox = reflect ? lampX - 1 + (hash2(i, 1, 82) - 0.5) * 5 : hash2(i, 1, 82) * MAP_W * TILE, oy = reflect ? 582 + Math.floor(i / 4) * 9 : 584 + hash2(i, 2, 82) * 52;
+      if (!reflect && ox > 440 && ox < 520) continue;
+      this.glints.push({ s: isle(this.add.image(ox, oy, "glint").setBlendMode(Phaser.BlendModes.ADD).setDepth(9001).setAlpha(0).setTint(reflect ? 0xffc879 : 0xcfdcff)), ox, oy, p: hash2(i, 3, 82) * 6 });
+    }
+    for (let i = 0; i < 6; i++) this.butterflies.push({ s: isle(this.add.image(0, 0, "butterfly-0").setDepth(8900).setTint([0xffffff, 0xffd9a0, 0xffc0dc][i % 3])), ox: [180, 260, 340, 660, 150, 860][i], oy: [110, 90, 480, 470, 500, 200][i], p: i * 2.2 });
+    for (let i = 0; i < 20; i++) this.petals.push({ s: isle(this.add.image(-50, -50, "petal").setDepth(9003).setAlpha(0.9)), vy: 6 + Math.random() * 8, ph: Math.random() * 10 });
+
+    // --- rooms
+    makeInteriors(this);
+    for (const r of Object.values(ROOMS)) this.roomArt.push({ id: r.id, o: this.add.image(r.x, r.y, `room-${r.id}`).setOrigin(0).setDepth(-8) });
+    const cafe = ROOMS["cafe-in"], home = ROOMS["home-in"], vista = ROOMS.vista;
+    this.wip = this.add.image(cafe.x + 164, 75, "wip-pizza-0").setOrigin(0.5, 1).setDepth(75).setVisible(false);
+    this.served = this.add.image(cafe.x + 84, 148, "served-pizza").setOrigin(0.5, 1).setDepth(150).setVisible(false);
+    this.flames.push({ s: this.add.image(cafe.x + 272, 60, "fire-0").setOrigin(0.5, 1).setDepth(60), on: () => true });
+    this.flames.push({ s: this.add.image(home.x + 144, 67, "fire-0").setOrigin(0.5, 1).setDepth(60), on: () => b.world.home.fire });
+    this.deco = {
+      rug: this.add.image(home.x + 144, 118, "rug-0").setDepth(-7),
+      wall: this.add.image(home.x + 72, 29, "wall-0").setDepth(-7),
+      sofa: this.add.image(home.x + 50, 140, "sofa-0").setOrigin(0.5, 1).setDepth(120),
+      plant: this.add.image(home.x + 93, 75, "plant-0").setOrigin(0.5, 1).setDepth(74),
+      light: this.add.image(home.x + 212, 77, "light-0").setOrigin(0.5, 1).setDepth(76),
+    };
+    this.vase = this.add.image(home.x + 218, 145, "vase-0").setOrigin(0.5, 1).setDepth(157);
+    const cat = this.add.image(home.x + 187, 85, "cat-0").setOrigin(0.5, 1).setDepth(85);
+    this.add.image(vista.x, vista.h, "vista-extra").setOrigin(0).setDepth(-8);
+    const sea = this.add.image(vista.x, HORIZON, "sea-0").setOrigin(0).setDepth(-7);
+    this.sky = this.add.graphics().setDepth(-6);
+    for (let i = 0; i < 34; i++) this.stars.push(this.add.image(vista.x + hash2(i, 1, 83) * vista.w, hash2(i, 2, 83) * 290, i % 5 ? "dot" : "sparkle").setDepth(-7).setScale(i % 5 ? 0.5 : 1).setTint(i % 3 ? 0xffffff : 0xcfdcff));
+    this.arrows = [0, 1, 2].map(() => this.add.image(0, 0, "arrow").setDepth(9400).setVisible(false));
+
+    this.lightmap = new LightMap(this);
+    this.time.addEvent({ delay: 240, loop: true, callback: () => {
+      const f = ++this.frameTick;
+      if (!this.room) { waves.forEach((w, i) => w.setTexture(`water-${i}-${f % WATER_FRAMES}`)); fountain?.setTexture(`fountain-${f % 4}`); }
+      if (this.room?.id === "vista" && f % 2 === 0) sea.setTexture(`sea-${(f / 2) % 4}`);
+      for (const fl of this.flames) fl.s.setVisible(fl.on()).setTexture(`fire-${f % 4}`);
+      if (f % 4 === 0) cat.setTexture(`cat-${(f / 4) % 2}`);
+      this.smoke(f);
+    } });
+
+    // --- avatars
+    makeCharacterSheet(this, "char-me", b.me.appearance);
+    this.me = new Avatar(this, "char-me", b.me.name, b.local.x, b.local.y, true);
+    this.dir = b.local.dir;
+    this.hands = this.add.image(0, 0, "hands").setVisible(false);
+    // Procedural canvases are created after the game config, so force crisp sampling once for all of them.
+    this.textures.each((t: Phaser.Textures.Texture) => { if (!t.key.startsWith("_") && t.source[0]?.image instanceof HTMLCanvasElement && !(t instanceof Phaser.Textures.CanvasTexture && /^[0-9a-f]{8}-/.test(t.key))) t.setFilter(Phaser.Textures.FilterMode.NEAREST); }, this);
+
+    this.room = roomAt(b.local);
+    this.frameCamera();
+    this.scale.on("resize", this.frameCamera, this);
 
     const kb = this.input.keyboard!;
     kb.disableGlobalCapture();
     const K = Phaser.Input.Keyboard.KeyCodes;
-    this.keys = {
-      up: kb.addKey(K.UP), down: kb.addKey(K.DOWN), left: kb.addKey(K.LEFT), right: kb.addKey(K.RIGHT),
-      w: kb.addKey(K.W), a: kb.addKey(K.A), s: kb.addKey(K.S), d: kb.addKey(K.D),
-    };
+    this.keys = { up: kb.addKey(K.UP), down: kb.addKey(K.DOWN), left: kb.addKey(K.LEFT), right: kb.addKey(K.RIGHT), w: kb.addKey(K.W), a: kb.addKey(K.A), s: kb.addKey(K.S), d: kb.addKey(K.D) };
 
     b.scene = {
-      showBubble: (mine, text) => (mine ? this.me : this.partner)?.say(text),
-      showEmote: (mine, e) => this.showEmote(mine, e),
+      showBubble: (mine, text) => { (mine ? this.me : this.partner)?.say(text); audio.play("pop"); },
       localEmote: (e) => this.showEmote(true, e),
-      playCouple: (kind, init, ax, ay) => this.playCouple(kind, init, ax, ay),
-      toggleSit: () => {
-        if (this.pose === "sit") {
-          this.pose = "none";
-          return false;
-        }
-        if (this.pose !== "none") return false;
-        this.pose = "sit";
-        return true;
-      },
-      canInteract: () => this.pose === "none",
+      playCouple: (kind, init, ax, ay, at) => this.playCouple(kind, init, ax, ay, at),
+      release: () => this.unlink(),
+      toggleSit: () => this.toggleSit(),
+      working: (on) => { if (on && (this.pose === "none" || this.pose === "work")) { this.pose = "work"; this.dir = "up"; this.workUntil = this.time.now + 650; b.wake(); } else if (!on && this.pose === "work") this.pose = "none"; },
+      canInteract: () => this.pose === "none" || this.pose === "work",
+      burst: (kind, n, at) => this.burst(at?.x ?? this.me.x, at?.y ?? this.me.y - 18, kind, n),
       teleport: (x, y, dir) => this.teleport(x, y, dir),
-      nearPartner: () => !!this.partner && this.partner.sprite.visible && Math.hypot(this.partner.x - this.me.x, this.partner.y - this.me.y) <= 56,
+      enterRoom: (id) => { const s = roomSpawn(ROOMS[id], b.me.role); audio.play("door"); this.teleport(s.x, s.y, s.dir); },
+      leaveRoom: (id) => { const d = nearestFree(ROOMS[id].door); audio.play("door"); this.teleport(d.x, d.y, id === "vista" ? "up" : "down"); },
     };
+    this.applyWorld(b.world, true);
+  }
+  private boat?: Phaser.GameObjects.Image;
+
+  private tinyTextures() {
+    const tex = (key: string, w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) => { const [cv, c] = canvas(w, h); draw(c); addTexture(this, key, cv); };
+    tex("dot", 2, 2, (c) => R(c, "#ffffff", 0, 0, 2, 2));
+    tex("glint", 4, 1, (c) => R(c, "#ffffff", 0, 0, 4, 1));
+    tex("arrow", 9, 7, (c) => { R(c, "#4a2f1a", 0, 0, 9, 3); R(c, "#4a2f1a", 1, 3, 7, 2); R(c, "#4a2f1a", 3, 5, 3, 2); R(c, "#ffd27a", 1, 1, 7, 1); R(c, "#ffd27a", 2, 2, 5, 1); R(c, "#ffefb8", 3, 3, 3, 1); R(c, "#ffd27a", 4, 4, 1, 2); });
+    tex("halo", 34, 34, (c) => { const d = c.createImageData(34, 34); for (let y = 0; y < 34; y++) for (let x = 0; x < 34; x++) { const k = Math.max(0, 1 - Math.hypot(x - 16.5, y - 16.5) / 17), v = Math.floor(k * k * 6 + 0.5 + dither(x, y) * 0.8) / 6, o = (y * 34 + x) * 4; d.data[o] = 255; d.data[o + 1] = 196; d.data[o + 2] = 116; d.data[o + 3] = Math.max(0, v) * 200; } c.putImageData(d, 0, 0); });
   }
 
-  updateCameraBounds() {
-    const cam = this.cameras.main;
-    const w = this.scale.width, h = this.scale.height;
-    this.islandMask.setVisible(this.room);
-    if (this.room) {
-      // Frame the whole room in the space between the top HUD and bottom controls.
-      const fit = Math.min((w-32)/GALLERY.w, (h-300)/GALLERY.h);
-      cam.stopFollow();
-      cam.removeBounds();
-      cam.setZoom(Math.max(.75, Math.min(3, Math.floor(fit*4)/4)));
-      cam.centerOn(GALLERY.x + GALLERY.w/2, GALLERY.y + GALLERY.h/2 + 8);
+  /* ---------------------------------------------------------------- camera */
+
+  private frameCamera() {
+    const cam = this.cameras.main, w = this.scale.width, h = this.scale.height, r = this.room;
+    for (const o of this.island) o.setVisible(!r);
+    for (const a of this.roomArt) a.o.setVisible(a.id === r?.id);
+    if (r) { for (const m of [...this.butterflies]) m.s.setVisible(false); } else { this.seen = undefined; }
+    const wide = Math.max(2, Math.min(4, Math.floor(Math.min(w / 300, h / 190))));
+    cam.stopFollow();
+    if (!r) {
+      cam.setBackgroundColor("#14122a").setZoom(wide).setBounds(0, 0, MAP_W * TILE, MAP_H * TILE);
+    } else if (r.id === "vista") {
+      // Always fill the width: this scene is a picture, never a box with borders.
+      const z = Math.max(2, Math.ceil(w / r.w)), low = Math.min(VISTA_EXTRA, (w > 700 ? 62 : 214) / z);
+      cam.setBackgroundColor("#0a0d2a").setZoom(z).setBounds(r.x, r.y + Math.min(0, r.h + low - h / z), r.w, Math.max(r.h + low, h / z));
     } else {
-      cam.setZoom(Math.max(2, Math.min(4, Math.floor(Math.min(w / 300, h / 190)))));
-      cam.setBounds(0, 0, MAP_W*TILE, MAP_H*TILE);
-      cam.startFollow(this.me.sprite,true,.1,.1);
-      cam.centerOn(this.me.x,this.me.y);
+      // Whole room when it fits; otherwise follow the player inside it. Controls get their own margin.
+      const z = Math.max(2, Math.min(4, Math.floor(Math.min((w - 16) / r.w, (h - 84) / r.h)))), touch = w < 700;
+      const axis = (start: number, size: number, view: number, shift: number): [number, number] => (size + 12 <= view ? [start + size / 2 - view / 2 + shift, view] : [start - 6, size + 12]);
+      const [bx, bw] = axis(r.x, r.w, w / z, 0), [by, bh] = axis(r.y, r.h, h / z, (touch ? 74 : 8) / z);
+      cam.setBackgroundColor("#14122a").setZoom(z).setBounds(bx, by, bw, bh);
     }
+    this.lift = 0;
+    cam.startFollow(this.me.sprite, true, 0.12, 0.12, 0, 10);
+    cam.centerOn(this.me.x, this.me.y - 10);
+    this.cull(true);
+  }
+  /** During the finale the view tilts up: the couple stays in the lower third, the sky opens above them. */
+  private lift = 0;
+  private lookUp(dt: number) {
+    const want = this.b.finaleOpen && !this.room ? 1 : 0;
+    if (this.lift === want) return;
+    this.lift = Math.abs(want - this.lift) < 0.004 ? want : this.lift + (want - this.lift) * Math.min(1, dt * 1.8);
+    if (this.room) return;
+    const cam = this.cameras.main, h = this.scale.height / cam.zoom, k = this.scale.width < 700 ? 0.13 : 0.2;
+    cam.setBounds(0, -this.lift * h * 0.6, MAP_W * TILE, MAP_H * TILE + this.lift * h * 0.6).setFollowOffset(0, 10 + this.lift * h * k);
+  }
+  private cull(all = false) {
+    const v = this.cameras.main.worldView, m = 48, on = !this.room; // margin covers the time until the next check
+    for (const s of this.statics) s.o.setVisible(on && (all || (s.r > v.left - m && s.l < v.right + m && s.b > v.top - m && s.t < v.bottom + m)));
   }
 
-  teleport(x: number, y: number, dir: Dir) {
+  private teleport(x: number, y: number, dir: Dir) {
     this.tweens.killTweensOf(this.me);
-    this.pose = "none";
+    this.unlink();
+    this.dance = null; this.seat = null; this.pose = "none";
+    this.me.ox = this.me.oy = 0;
     this.me.x = x; this.me.y = y; this.dir = dir;
-    this.room = inGallery({ x, y });
-    this.me.render("none", dir, false, this.time.now);
-    this.updateCameraBounds();
-    const zone = this.room ? "gallery" : zoneAt(Math.floor(x / TILE), Math.floor(y / TILE))?.id ?? "wild";
-    this.lastZone = zone;
-    this.bridge.local = {x,y,dir,moving:false,pose:"none",zone};
-    this.bridge.onZone(zone);
+    const before = this.room;
+    this.room = roomAt({ x, y });
+    this.b.local = { x, y, dir, moving: false, pose: "none", zone: this.zoneNow() };
+    this.me.render(`${dir}-idle0`, "none", dir, 0, 0, false);
+    if (before !== this.room) { this.frameCamera(); this.cameras.main.fadeIn(280, 20, 18, 42); }
+    this.lastZone = this.b.local.zone;
+    this.b.onZone(this.lastZone);
+    this.b.wake();
+  }
+  private zoneNow() {
+    return this.room?.id ?? zoneAt(Math.floor(this.me.x / TILE), Math.floor(this.me.y / TILE))?.id ?? "wild";
   }
 
-  blocked(x: number, y: number) {
-    return this.room ? galleryCollides({x,y}) : collides(this.map,x,y);
+  /* --------------------------------------------------------- shared world */
+
+  private applyWorld(w: WorldView, first = false) {
+    const old = this.seen ?? w, silent = first || !this.seen;
+    this.seen = w;
+    const g = w.garden, stage = treeStage(g), inGarden = !this.room && Math.hypot(this.me.x - TREE_PLOT.x, this.me.y - TREE_PLOT.y) < 160;
+    this.tree.setTexture(g.plantedAt ? `tree-s${stage}` : g.dug ? "tree-dug" : "tree-s0");
+    if (!silent && inGarden && (g.points !== old.garden.points || g.dug !== old.garden.dug || g.plantedAt !== old.garden.plantedAt)) {
+      if (g.points !== old.garden.points) { this.burst(TREE_PLOT.x, TREE_PLOT.y - 14, "drop", 8); audio.play("water"); }
+      if (stage !== treeStage(old.garden) || g.points === old.garden.points) { this.burst(TREE_PLOT.x, TREE_PLOT.y - 20, "sparkle", 9); audio.play("done"); }
+    }
+    const n = gardenFlowers(w.together.minutes);
+    this.blooms.forEach((s, i) => s.setVisible(!this.room && i < n));
+    this.fairy.forEach((s) => s.setVisible(!this.room && stage >= 5));
+
+    const c = w.cafe;
+    this.wip.setVisible(!!c.recipe);
+    if (c.recipe) this.wip.setTexture(`wip-${c.recipe}-${Math.min(TASK_STEPS, c.step)}`);
+    this.served.setVisible(!!c.served);
+    if (c.served) this.served.setTexture(`served-${c.served.recipe}`);
+    if (!silent && this.room?.id === "cafe-in") {
+      if (c.served && c.served.at !== old.cafe.served?.at) {
+        const x = ROOMS["cafe-in"].x;
+        this.burst(x + 84, 132, "heart", 10); this.burst(x + 164, 62, "sparkle", 8);
+        audio.play("hiss"); audio.play("done");
+        this.served.setScale(0.2); this.tweens.add({ targets: this.served, scale: 1, duration: 420, ease: "Back.easeOut" });
+      } else if (c.recipe && c.step !== old.cafe.step) { this.burst(ROOMS["cafe-in"].x + 164, 62, "sparkle", 6); audio.play("done"); }
+    }
+
+    const h = w.home;
+    for (const k of ["rug", "wall", "sofa", "plant", "light"] as const) {
+      const key = `${k}-${h[k]}`;
+      if (this.deco[k].texture.key === key) continue;
+      this.deco[k].setTexture(key);
+      if (!silent && this.room?.id === "home-in") { this.burst(this.deco[k].x, this.deco[k].y - 16, "sparkle", 5); audio.play("pop"); }
+    }
+    const hx = ROOMS["home-in"].x;
+    this.deco.light.setPosition(hx + (h.light === 1 ? 144 : 212), h.light === 0 ? 77 : h.light === 1 ? 26 : 46);
+    this.vase.setTexture(`vase-${Math.min(7, w.flowers.n)}`);
   }
 
-  showEmote(mine: boolean, e: string) {
+  private smoke(f: number) {
+    const puff = (x: number, y: number, depth: number, a = 0.5) => {
+      const s = this.add.image(x, y, "puff").setDepth(depth).setAlpha(a).setScale(0.7);
+      this.tweens.add({ targets: s, y: y - 22, x: x + 5 + Math.sin(f) * 4, alpha: 0, scale: 1.5, duration: 2600, onComplete: () => s.destroy() });
+    };
+    if (!this.room && f % 5 === 0) {
+      const v = this.cameras.main.worldView;
+      for (const [x, y] of [[231, 270], [799, 58]] as const) if (v.contains(x, y)) puff(x, y, 8000);
+    } else if (this.room?.id === "cafe-in" && this.b.world.cafe.served && f % 3 === 0) puff(this.served.x + (f % 2 ? 6 : -6), 132, 160, 0.4);
+  }
+
+  /* ------------------------------------------------------------- feedback */
+
+  private showEmote(mine: boolean, e: string) {
     const av = mine ? this.me : this.partner;
-    if (!av) return;
-    if (e === "wave") av.waveUntil = this.time.now + 2000;
-    const t = this.add.text(av.x, av.y - FRAME_H - 14, EMOJI[e] ?? "✨", { fontSize: "10px" }).setOrigin(0.5, 1).setDepth(9700).setResolution(4);
-    this.tweens.add({ targets: t, y: t.y - 14, alpha: 0, duration: 2200, ease: "Sine.easeOut", onUpdate: () => (t.x = av.x), onComplete: () => t.destroy() });
-    if (e === "heart" || e === "sparkle") this.burst(av.x, av.y - 16, e === "heart" ? "heart" : "sparkle", 5);
+    if (!av || !av.sprite.visible) return;
+    if (e === "wave") av.waveUntil = this.time.now + 1900;
+    const t = this.add.text(av.x, av.y - FRAME_H - 12, EMOJI[e] ?? "✨", { fontSize: "11px" }).setOrigin(0.5, 1).setDepth(9700).setResolution(4).setScale(0.3);
+    this.tweens.add({ targets: t, scale: 1, duration: 200, ease: "Back.easeOut" });
+    this.tweens.add({ targets: t, y: t.y - 15, alpha: 0, delay: 700, duration: 1500, ease: "Sine.easeIn", onUpdate: () => (t.x = av.x), onComplete: () => t.destroy() });
+    if (e === "heart") this.burst(av.x, av.y - 18, "heart", 6);
+    if (e === "sparkle") this.burst(av.x, av.y - 18, "sparkle", 6);
+    if (e === "flower") this.burst(av.x, av.y - 18, "petal", 7);
+    audio.play(e === "heart" ? "heart" : e === "sparkle" ? "star" : "pop");
   }
 
-  burst(x: number, y: number, key: string, n: number) {
+  private burst(x: number, y: number, key: string, n: number) {
     for (let i = 0; i < n; i++) {
-      const s = this.add.image(x + (Math.random() - 0.5) * 16, y, key).setDepth(9700);
-      this.tweens.add({
-        targets: s,
-        y: y - 18 - Math.random() * 16,
-        x: s.x + (Math.random() - 0.5) * 12,
-        alpha: 0,
-        delay: i * 120,
-        duration: 1400,
-        ease: "Sine.easeOut",
-        onComplete: () => s.destroy(),
-      });
+      const s = this.add.image(x + (Math.random() - 0.5) * 18, y, key).setDepth(9700).setAlpha(0);
+      this.tweens.add({ targets: s, alpha: { from: 1, to: 0 }, y: key === "drop" ? y + 14 : y - 16 - Math.random() * 18, x: s.x + (Math.random() - 0.5) * 20, delay: i * 70, duration: 1200, ease: "Sine.easeOut", onComplete: () => s.destroy() });
     }
   }
 
-  /** Both clients call this with the same anchor, so the two characters align by construction. */
-  playCouple(kind: CoupleKind, initiator: boolean, ax: number, ay: number) {
-    if (inGallery({x:ax,y:ay}) !== this.room) return;
-    const off = kind === "hug" ? 6 : 8;
-    const tx = ax + (initiator ? -off : off);
-    this.pose = `${kind}-${initiator ? "a" : "b"}`;
-    const dur = kind === "hug" ? 3800 : 6500;
-    this.poseUntil = this.time.now + dur;
-    this.tweens.add({ targets: this.me, x: tx, y: ay, duration: 260, ease: "Sine.easeInOut" });
-    this.time.delayedCall(400, () => this.burst(ax, ay - 14, "heart", kind === "hug" ? 7 : 4));
-    if (kind === "hug") this.time.delayedCall(1800, () => this.burst(ax, ay - 14, "heart", 5));
+  /* --------------------------------------------------------------- couple */
+
+  private toggleSit(): "sat" | "stood" | "busy" {
+    const { x, y } = this.me;
+    if (this.pose === "sit") {
+      const to = nearestFree(this.seat?.stand ?? { x, y });
+      this.me.x = to.x; this.me.y = to.y; this.me.glideFrom(x, y);
+      this.pose = "none"; this.seat = null;
+      this.b.wake();
+      return "stood";
+    }
+    if (this.pose !== "none") return "busy";
+    const p = this.b.partner;
+    this.seat = seatNear({ x, y }, p?.online && p.pose === "sit" ? p : null);
+    if (this.seat) { this.me.x = this.seat.x; this.me.y = this.seat.y; this.me.glideFrom(x, y); this.dir = this.seat.dir; }
+    else this.dir = "down";
+    this.pose = "sit";
+    audio.play("sit");
+    this.b.wake();
+    return "sat";
   }
+
+  private unlink() {
+    if (!this.link) return;
+    const follower = this.link.role === "b";
+    this.link = null;
+    if (this.pose.startsWith("link")) this.pose = "none";
+    if (follower) { const f = nearestFree(this.me); this.me.x = f.x; this.me.y = f.y; }
+    this.b.wake();
+  }
+
+  /** Both clients call this with the same anchor and server time, so the two characters align by construction. */
+  private playCouple(kind: CoupleKind, initiator: boolean, ax: number, ay: number, at: number) {
+    if (roomAt({ x: ax, y: ay }) !== this.room) return;
+    this.unlink();
+    this.seat = null;
+    const off = kind === "hug" ? 6 : 10, side = initiator ? "a" : "b", now = this.time.now;
+    this.pose = `${kind}-${side}`;
+    this.dir = kind === "hands" ? "down" : initiator ? "right" : "left";
+    this.tweens.killTweensOf(this.me);
+    this.tweens.add({ targets: this.me, x: ax + (initiator ? -off : off), y: ay, duration: 320, ease: "Sine.easeInOut" });
+    if (kind === "hug") {
+      this.poseUntil = now + HUG_MS;
+      for (const d of [420, 1700, 3000]) this.time.delayedCall(d, () => { if (this.pose.startsWith("hug")) { this.burst(ax, ay - 20, "heart", 5); audio.play("heart"); } });
+    } else if (kind === "hands") {
+      // A short look at each other, then they simply walk hand in hand until someone lets go.
+      this.poseUntil = now + 1300;
+      this.time.delayedCall(350, () => { this.burst(ax, ay - 20, "heart", 4); audio.play("heart"); });
+    } else if (kind === "dance") {
+      this.dance = { start: at + 900, ax, ay, lead: initiator };
+      this.poseUntil = now + Math.max(2000, at + 900 + DANCE_MS - this.b.serverNow());
+      this.time.addEvent({ delay: 600, repeat: 14, callback: () => { if (!this.dance) return; const s = this.add.image(ax + (Math.random() - 0.5) * 34, ay - 26, "note").setDepth(9700); this.tweens.add({ targets: s, y: s.y - 16, alpha: 0, duration: 1300, onComplete: () => s.destroy() }); audio.play("bell"); } });
+    } else {
+      this.poseUntil = now + FLOWER_MS;
+      const rose = this.add.image(ax - 5, ay - 8, "rose").setOrigin(0.5, 1).setDepth(ay + 2);
+      this.tweens.add({ targets: rose, x: ax + 4, y: ay - 10, delay: 1000, duration: 800, ease: "Sine.easeInOut" });
+      this.time.delayedCall(1900, () => { this.burst(ax + 6, ay - 22, "heart", 7); audio.play("heart"); });
+      this.time.delayedCall(FLOWER_MS, () => rose.destroy());
+    }
+    this.b.wake();
+  }
+
+  /* ----------------------------------------------------------------- loop */
 
   update(time: number, delta: number) {
-    const b = this.bridge;
-    const dt = Math.min(delta, 50) / 1000;
-    const typing = ["INPUT", "TEXTAREA"].includes((document.activeElement?.tagName ?? "").toUpperCase());
+    const b = this.b, dt = Math.min(delta, 50) / 1000;
+    this.lookUp(dt);
+    if (b.world !== this.seen) this.applyWorld(b.world);
+    const p = b.partner, sameRoom = !!p && p.online && roomAt(p) === this.room;
 
     // --- input
+    const typing = ["INPUT", "TEXTAREA"].includes((document.activeElement?.tagName ?? "").toUpperCase());
     let ix = 0, iy = 0;
-    if (!typing) {
-      if (this.keys.left.isDown || this.keys.a.isDown) ix -= 1;
-      if (this.keys.right.isDown || this.keys.d.isDown) ix += 1;
-      if (this.keys.up.isDown || this.keys.w.isDown) iy -= 1;
-      if (this.keys.down.isDown || this.keys.s.isDown) iy += 1;
+    if (!typing && !b.uiOpen) {
+      const k = this.keys;
+      if (k.left.isDown || k.a.isDown) ix -= 1;
+      if (k.right.isDown || k.d.isDown) ix += 1;
+      if (k.up.isDown || k.w.isDown) iy -= 1;
+      if (k.down.isDown || k.s.isDown) iy += 1;
     }
-    if (b.joystick.x || b.joystick.y) {
-      ix = b.joystick.x;
-      iy = b.joystick.y;
+    if (b.joystick.x || b.joystick.y) { ix = b.joystick.x; iy = b.joystick.y; }
+    const wantsMove = !b.uiOpen && Math.abs(ix) + Math.abs(iy) > 0.15;
+
+    if (this.pose.startsWith("hands-") && time > this.poseUntil) {
+      // The look is over: from here they walk hand in hand until someone lets go.
+      const role = this.pose === "hands-a" ? "a" : "b";
+      this.link = { role, since: time, lost: 0, ox: 20, oy: 0 }; // the follower stands on the right
+      this.pose = `link-${role}`;
+      b.wake();
+    } else if (this.pose.includes("-") && !this.link && time > this.poseUntil) {
+      this.pose = "none"; this.dance = null;
+      const f = nearestFree(this.me); this.me.x = f.x; this.me.y = f.y;
+      b.wake();
     }
-    const wantsMove = Math.abs(ix) + Math.abs(iy) > 0.15;
+    if (this.pose === "work" && (time > this.workUntil || wantsMove)) this.pose = "none";
+    if (this.pose === "sit" && wantsMove) this.toggleSit();
+    // The follower lets go simply by walking away; the leader keeps walking.
+    if (this.link?.role === "b" && wantsMove && time - this.link.since > 500) this.unlink();
+    if (this.link) {
+      const mate = sameRoom && p!.pose === (this.link.role === "a" ? "link-b" : "link-a");
+      this.link.lost = mate ? 0 : this.link.lost + delta;
+      if (this.link.lost > (time - this.link.since < 4000 ? 3500 : 900)) this.unlink();
+    }
 
-    if (this.pose.includes("-") && time > this.poseUntil) this.pose = "none";
-    if (this.pose === "sit" && wantsMove) this.pose = "none";
-    const locked = this.pose !== "none" || b.galleryCardOpen;
-
+    const wasMoving = this.moving;
     this.moving = false;
-    if (!locked && wantsMove) {
-      const len = Math.hypot(ix, iy) || 1;
-      const mag = Math.min(1, len);
-      const vx = (ix / len) * SPEED * mag * dt, vy = (iy / len) * SPEED * mag * dt;
-      if (!this.blocked(this.me.x + vx, this.me.y)) this.me.x += vx;
-      if (!this.blocked(this.me.x, this.me.y + vy)) this.me.y += vy;
-      this.moving = true;
-      this.dir = Math.abs(ix) > Math.abs(iy) ? (ix > 0 ? "right" : "left") : iy > 0 ? "down" : "up";
-    }
-    if (!this.room) {
-      this.me.x = Phaser.Math.Clamp(this.me.x, 8, MAP_W * TILE - 8);
-      this.me.y = Phaser.Math.Clamp(this.me.y, 8, MAP_H * TILE - 2);
-    }
-    if (this.pose.endsWith("-a") && this.pose.startsWith("hug")) this.dir = "right";
-    this.me.render(this.pose, this.dir, this.moving, time);
-
-    // --- zones
-    this.zoneTimer += delta;
-    if (this.zoneTimer > 200) {
-      this.zoneTimer = 0;
-      const z = this.room ? "gallery" : zoneAt(Math.floor(this.me.x / TILE), Math.floor(this.me.y / TILE))?.id ?? "wild";
-      if (z !== this.lastZone) {
-        this.lastZone = z;
-        b.onZone(z);
+    const free = this.pose === "none" || this.pose === "link-a";
+    if (free && wantsMove) {
+      const len = Math.hypot(ix, iy) || 1, mag = Math.min(1, len), x0 = this.me.x, y0 = this.me.y;
+      // Small fixed steps: a slow phone walks exactly as fast as a fast one, and never through a wall.
+      for (let left = Math.min(delta, 250) / 1000; left > 0; left -= 0.03) {
+        const d = (SPEED * mag * Math.min(left, 0.03)) / len, vx = ix * d, vy = iy * d;
+        if (!blocked({ x: this.me.x + vx, y: this.me.y })) this.me.x += vx;
+        if (!blocked({ x: this.me.x, y: this.me.y + vy })) this.me.y += vy;
       }
+      this.moving = Math.abs(this.me.x - x0) + Math.abs(this.me.y - y0) > 0.01;
+      this.dir = Math.abs(ix) > Math.abs(iy) ? (ix > 0 ? "right" : "left") : iy > 0 ? "down" : "up";
+      this.footsteps(delta);
     }
-    b.local = { x: this.me.x, y: this.me.y, dir: this.dir, moving: this.moving, pose: this.pose, zone: this.lastZone || "arrival" };
 
     // --- partner
-    const p = b.partner;
-    if (p && p.online && inGallery(p) === this.room) {
-      if (!this.partner || this.partnerName !== p.name || this.partnerKey !== JSON.stringify(p.appearance)) {
+    const step = this.dance ? b.serverNow() - this.dance.start : 0;
+    if (p && sameRoom) {
+      const key = JSON.stringify([p.name, p.appearance]);
+      if (!this.partner || this.partnerKey !== key) {
         this.partner?.destroy();
-        this.partnerKey = JSON.stringify(p.appearance);
-        this.partnerName = p.name;
+        this.partnerKey = key;
         makeCharacterSheet(this, "char-partner", p.appearance);
         this.textures.get("char-partner").setFilter(Phaser.Textures.FilterMode.NEAREST);
-        this.partner = new Avatar(this, "char-partner", p.name, p.x, p.y);
+        this.partner = new Avatar(this, "char-partner", p.name, p.x, p.y, false);
         this.lastEmoteAt = p.emoteAt; // don't replay old emotes
       }
       const av = this.partner;
-      av.sprite.setVisible(true);
-      av.shadow.setVisible(true);
-      av.label.setVisible(true);
+      const appeared = !av.sprite.visible;
+      av.setShown(true);
       const d = Math.hypot(p.x - av.x, p.y - av.y);
-      if (d > 140) {
-        av.x = p.x;
-        av.y = p.y;
+      const linkedToMe = this.link?.role === "a" && p.pose === "link-b", dancing = this.dance && p.pose.startsWith("dance");
+      let frame: string, dir = p.dir;
+      if (dancing) {
+        const s = danceAt(step, !this.dance!.lead);
+        const k = 1 - Math.pow(0.00001, dt);
+        av.x += (this.dance!.ax + s.x - av.x) * k; av.y += (this.dance!.ay + s.y - av.y) * k; frame = s.frame;
+      } else if (linkedToMe) {
+        this.followOffset(this.me, this.dir, dt);
+        av.x = this.me.x + this.link!.ox; av.y = this.me.y + this.link!.oy;
+        dir = this.dir; frame = av.frameFor("none", dir, this.moving, time);
       } else {
-        const k = 1 - Math.pow(0.0005, dt);
-        av.x += (p.x - av.x) * k;
-        av.y += (p.y - av.y) * k;
+        if (d > 140 || appeared) { av.x = p.x; av.y = p.y; }
+        else {
+          const seated = p.pose === "sit" && d > 3;
+          if (seated) { const ox = av.x, oy = av.y; av.x = p.x; av.y = p.y; av.glideFrom(ox, oy); }
+          else { const k = 1 - Math.pow(0.0005, dt); av.x += (p.x - av.x) * k; av.y += (p.y - av.y) * k; }
+        }
+        frame = av.frameFor(p.pose.startsWith("link") ? "none" : p.pose, dir, p.moving || (d > 1.4 && !p.pose.includes("-") && p.pose !== "sit"), time);
       }
-      av.render(p.pose, p.dir, p.moving || d > 1.2, time);
-      if (p.emoteAt > this.lastEmoteAt && p.emote) {
-        this.lastEmoteAt = p.emoteAt;
-        this.showEmote(false, p.emote);
-      }
-    } else if (this.partner) {
-      this.partner.sprite.setVisible(false);
-      this.partner.shadow.setVisible(false);
-      this.partner.label.setVisible(false);
-      this.partner.bubble?.setVisible(false);
-    }
+      av.render(frame, p.pose, dir, time, dt, !p.pose.includes("-") || p.pose.startsWith("link"));
+      this.tint(av);
+      if (p.emoteAt > this.lastEmoteAt && p.emote) { this.lastEmoteAt = p.emoteAt; this.showEmote(false, p.emote); }
+    } else this.partner?.setShown(false);
 
-    // M007 guide: bridge halves and a continuous route around the plaza fountain.
-    const guide = this.midnightTrail;
-    guide.clear();
-    const route = [[29.5,35],[29.5,32],[29.5,29],[27.5,27],[27.5,24],[27.5,21],[29.5,19],[29.5,16],[29.5,13],[29.5,10],[29.5,7],[29.5,4.5]];
-    for (const [x,y] of route) {
-      const px = Math.round(x*TILE), py = Math.round(y*TILE);
-      guide.fillStyle(0xffc568, 0.16).fillRect(px-5,py-5,10,10);
-      guide.fillStyle(0xffe4a6, 0.95).fillRect(px-1,py-2,3,4);
+    // --- me
+    let frame = this.me.frameFor(this.pose.startsWith("link") ? "none" : this.pose, this.dir, this.moving, time);
+    if (this.dance) {
+      const s = danceAt(step, this.dance.lead), k = 1 - Math.pow(0.00001, dt);
+      if (step > 0) { this.me.x += (this.dance.ax + s.x - this.me.x) * k; this.me.y += (this.dance.ay + s.y - this.me.y) * k; frame = s.frame; }
+    } else if (this.link?.role === "b" && this.partner && sameRoom) {
+      this.followOffset(this.partner, p!.dir, dt);
+      this.me.x = this.partner.x + this.link.ox; this.me.y = this.partner.y + this.link.oy;
+      this.dir = p!.dir; this.moving = p!.moving;
+      frame = this.me.frameFor("none", this.dir, this.moving, time);
+      if (this.moving) this.footsteps(delta);
     }
-    for (const [i, role] of (["host","guest"] as const).entries()) {
-      const x = (28.5+i*2)*TILE, y = 37.5*TILE;
-      const lit = b.midnight.lit[role] || b.midnight.celebration;
-      guide.fillStyle(lit ? 0xffd17c : 0x63667c, 1).fillRect(x-4,y-5,8,10);
-      if (lit) guide.fillStyle(0xffe6aa, .3).fillRect(x-9,y-10,18,20);
-    }
-    for (const x of [488,504,520,536,552,568]) {
-      guide.fillStyle(0xffd58c,.22).fillRect(x-4,132,8,8);
-      guide.fillStyle(0xffecbd,1).fillRect(x-1,135,3,3);
-    }
-    guide.fillStyle(0xffecbd,1).fillRect(GALLERY_DOOR.x-1,127,3,3);
-    guide.fillStyle(b.galleryUnlocked ? 0xffd58c : 0x95829d,1).fillRect(GALLERY_DOOR.x-3, GALLERY_DOOR.y-15,6,4);
-    if (b.midnight.celebration) for (const x of [26,28,30,32,34]) {
-      guide.fillStyle(0xffcd6b,.25).fillRect(x*TILE-7,4*TILE-7,14,14);
-      guide.fillStyle(0xffefb5,1).fillRect(x*TILE-2,4*TILE-3,4,6);
-    }
+    const gap = this.partner?.sprite.visible ? Math.hypot(this.partner.x - this.me.x, this.partner.y - this.me.y) : 999;
+    this.me.render(frame, this.pose, this.dir, time, dt, gap > 44 && gap < 900);
+    this.tint(this.me);
+    const held = !!this.link && !!this.partner?.sprite.visible && p?.pose.startsWith("link") === true;
+    this.hands.setVisible(held);
+    if (held) this.hands.setPosition(Math.round((this.me.x + this.partner!.x) / 2), Math.round((this.me.y + this.partner!.y) / 2) - 9).setDepth(Math.max(this.me.y, this.partner!.y) + 1);
+    if (this.moving !== wasMoving) b.wake();
 
-    // --- environment
+    // --- zones and HUD
+    this.cullTimer += delta;
+    if (this.cullTimer > 150) { this.cullTimer = 0; if (!this.room) this.cull(); }
+    this.zoneTimer += delta;
+    if (this.zoneTimer > 200) {
+      this.zoneTimer = 0;
+      const z = this.zoneNow();
+      if (z !== this.lastZone) { this.lastZone = z; b.onZone(z); }
+      this.soundscape();
+    }
+    b.local = { x: this.me.x, y: this.me.y, dir: this.dir, moving: this.moving, pose: this.pose, zone: this.lastZone || this.zoneNow() };
+    const bothSitting = this.pose === "sit" && sameRoom && p!.pose === "sit" && gap < 60;
+    const star = this.room?.id === "vista" ? shootingStar(b.serverNow()) : null;
+    b.hud = { action: actionAt(this.me), near: sameRoom && gap <= 56, sitting: this.pose === "sit", bothSitting, linked: !!this.link, canSit: this.pose === "none" && !!seatNear(this.me, p?.online && p.pose === "sit" ? p : null, 40), star: star?.recent ? star.id : 0 } satisfies HudState;
+
+    this.environment(time, delta, dt, bothSitting, star);
+  }
+
+  private followOffset(leader: Point, dir: Dir, dt: number) {
+    const l = this.link!, t = linkTarget(leader, dir), k = 1 - Math.pow(0.0008, dt);
+    // Swing around the leader instead of passing through them when the side changes.
+    const swing = Math.sign(t.x) !== Math.sign(l.ox) && t.x !== 0 ? 5 : 0;
+    l.ox += (t.x - l.ox) * k; l.oy += (t.y + swing - l.oy) * k;
+  }
+  private tint(a: Avatar) {
+    if (this.room?.id === "vista") a.sprite.setTint(0xb9bdf2); else a.sprite.clearTint();
+  }
+  private footsteps(delta: number) {
+    this.stepTimer += delta;
+    if (this.stepTimer < 270) return;
+    this.stepTimer = 0;
+    audio.play("step");
+    if (this.room) return;
+    const s = this.add.image(this.me.x + (Math.random() - 0.5) * 5, this.me.y, "dust").setDepth(this.me.y - 2).setAlpha(0.6);
+    this.tweens.add({ targets: s, y: s.y - 4, alpha: 0, scale: 1.8, duration: 420, onComplete: () => s.destroy() });
+  }
+  private soundscape() {
+    const z = this.lastZone;
+    const a: Ambience = z === "vista" || z === "pier" || z === "arrival" ? "sea" : z === "gallery" || (z === "home-in" && this.b.world.home.fire) ? "fire" : !this.room && this.night > 0.4 ? "night" : "none";
+    audio.ambience(a);
+  }
+
+  private environment(time: number, delta: number, dt: number, bothSitting: boolean, star: ReturnType<typeof shootingStar> | null) {
+    const b = this.b, view = this.cameras.main.worldView, room = this.room;
+
+    // guidance arrows float only where the shared activity needs somebody
+    const spots: Point[] = [];
+    const c = b.world.cafe, g = b.world.garden;
+    if (room?.id === "cafe-in" && c.recipe) {
+      const x = ROOMS["cafe-in"].x;
+      if (c.step >= TASK_STEPS || (!c.a && c.b !== b.me.role)) spots.push({ x: x + 126, y: 58 });
+      if (c.step >= TASK_STEPS || (!c.b && c.a !== b.me.role)) spots.push({ x: x + 202, y: 58 });
+    }
+    if (!room && !(g.plantedAt && g.day === tunisDay(b.serverNow()) && g.today[b.me.role]) && !(g.dug === b.me.role && !g.plantedAt)) spots.push({ x: TREE_PLOT.x, y: TREE_PLOT.y - 24 - treeStage(g) * 13 });
+    this.arrows.forEach((s, i) => { const q = spots[i]; s.setVisible(!!q); if (q) s.setPosition(q.x, Math.round(q.y + Math.sin(time / 260) * 2)); });
+
+    // light
     const now = new Date();
-    const hour = (b.midnight.celebration || (b.midnight.nightfall && b.local.zone === "hill")) ? 0 : b.hourOverride ?? now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
-    const { color, night } = lightAt(hour);
-    this.light.setFillStyle(color);
-    for (const g of this.glows) g.setAlpha(night * 0.55);
+    const real = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
+    const hour = b.midnight.celebration || (b.midnight.nightfall && b.local.zone === "hill") ? 0 : b.hourOverride ?? real;
+    const { c: ambient, night } = skyAt(hour);
+    this.night = night;
+    for (const role of ["host", "guest"] as const) this.bridgeLamps[role].setTexture(b.midnight.lit[role] || b.midnight.celebration ? "lantern-on" : "lantern-off");
+    const avatars: Light[] = [this.me, ...(this.partner?.sprite.visible ? [this.partner] : [])].map((a) => ({ x: a.x, y: a.y - 12, r: 30, c: "warm" as const, a: 0.42 }));
+    if (!room) {
+      const extra: Light[] = (["host", "guest"] as const).filter((r) => b.midnight.lit[r] || b.midnight.celebration).map((r) => ({ x: this.bridgeLamps[r].x, y: 591, r: 52, c: "fire" as const, a: 0.9, flicker: 1 }));
+      if (treeStage(g) >= 5) extra.push({ x: TREE_PLOT.x, y: TREE_PLOT.y - 40, r: 64, c: "warm", a: 0.7 });
+      this.lightmap.draw(view, ambient, night, [...this.lamps, ...extra, ...avatars], time);
+    } else if (room.id === "vista") this.lightmap.hide();
+    else {
+      const l = ROOM_LIGHT[room.id], hx = ROOMS["home-in"].x, h = b.world.home;
+      const extra: Light[] = room.id !== "home-in" ? [] : [
+        ...(h.fire ? [{ x: hx + 144, y: 66, r: 104, c: "fire" as const, a: 0.95, flicker: 1.2 }] : []),
+        ...(h.light === 1 ? [0, 1, 2, 3].map((i) => ({ x: hx + 40 + i * 70, y: 26, r: 62, c: "warm" as const, a: 0.6 })) : [{ x: hx + 212, y: h.light ? 34 : 40, r: 82, c: "warm" as const, a: 0.9, flicker: h.light ? 0.6 : 0 }]),
+      ];
+      this.lightmap.draw(view, l.ambient, 1, [...l.lights, ...extra, ...avatars], time);
+    }
+
+    if (room?.id === "vista") return this.nightSky(time, delta, bothSitting, star);
+    if (room) return;
+
+    for (const h of this.halos) h.setAlpha(night * 0.55);
     for (const f of this.fireflies) {
       f.p += dt;
-      f.s.setPosition(f.ox + Math.sin(f.p * 0.7) * 10, f.oy + Math.cos(f.p * 0.9) * 7);
-      f.s.setAlpha(night * (0.35 + 0.65 * Math.abs(Math.sin(f.p * 1.6))));
+      f.s.setPosition(Math.round(f.ox + Math.sin(f.p * 0.7) * 13), Math.round(f.oy + Math.cos(f.p * 0.9) * 8)).setAlpha(night * Math.max(0, Math.sin(f.p * 1.5)) * 0.95);
     }
-    const view = this.cameras.main.worldView;
+    for (const q of this.glints) { q.p += dt; q.s.setAlpha(night * (0.25 + 0.5 * Math.abs(Math.sin(q.p * 1.7)))).setX(q.ox + Math.round(Math.sin(q.p * 2) * 1.5)); }
+    for (const f of this.fairy) if (f.visible) f.setAlpha(0.55 + 0.45 * Math.sin(time / 420 + f.x));
+    if (this.boat) this.boat.setY(38 * TILE + 6 + Math.round(Math.sin(time / 900)));
+    for (const m of this.butterflies) {
+      m.p += dt;
+      const day = night < 0.35;
+      m.s.setVisible(day);
+      if (day) m.s.setPosition(m.ox + Math.sin(m.p * 0.6) * 34 + Math.sin(m.p * 1.7) * 9, m.oy + Math.cos(m.p * 0.5) * 20 + Math.sin(m.p * 3.1) * 4).setTexture(`butterfly-${Math.floor(m.p * 7) % 2}`);
+    }
     for (const pt of this.petals) {
       pt.ph += dt;
       pt.s.y += pt.vy * dt;
       pt.s.x += Math.sin(pt.ph * 1.3) * 10 * dt + 6 * dt;
-      pt.s.rotation += dt;
-      pt.s.setVisible(!this.room);
-      if (pt.s.y > view.bottom + 4 || pt.s.x > view.right + 8 || pt.s.y < view.top - 40) {
-        pt.s.setPosition(view.left + Math.random() * view.width, view.top - 4 - Math.random() * 20);
-      }
+      pt.s.rotation = Math.round(pt.ph * 1.2) * (Math.PI / 2);
+      if (pt.s.y > view.bottom + 4 || pt.s.x > view.right + 8 || pt.s.y < view.top - 40 || pt.s.x < view.left - 40) pt.s.setPosition(view.left + Math.random() * view.width, view.top - 4 - Math.random() * 20);
+    }
+
+    // after midnight, small paper lanterns drift up over the hill
+    this.idleTimer += delta;
+    if (b.midnight.celebration && b.local.zone === "hill" && this.idleTimer > 620) {
+      this.idleTimer = 0;
+      const x = view.left + Math.random() * view.width, s = this.add.image(x, view.bottom + 8, "skylantern").setDepth(9100).setAlpha(0.95);
+      this.tweens.add({ targets: s, y: view.top - 20, x: x + (Math.random() - 0.5) * 60, duration: 9000 + Math.random() * 5000, ease: "Sine.easeIn", onComplete: () => s.destroy() });
     }
   }
+
+  private nightSky(time: number, delta: number, bothSitting: boolean, star: ReturnType<typeof shootingStar> | null) {
+    this.stars.forEach((s, i) => s.setAlpha(0.35 + 0.65 * Math.abs(Math.sin(time / (900 + (i % 7) * 260) + i))));
+    // Sitting side by side slowly draws a constellation. It is never announced as a goal.
+    this.bothSince = bothSitting ? Math.min(60_000, this.bothSince + delta) : Math.max(0, this.bothSince - delta * 3);
+    const g = this.sky.clear(), vx = ROOMS.vista.x, prog = Math.max(0, (this.bothSince - 2500) / 2100);
+    for (let i = 0; i < HEART.length - 1; i++) {
+      const [x0, y0] = HEART[i], [x1, y1] = HEART[i + 1], k = Math.max(0, Math.min(1, prog - i));
+      if (prog > 0) { const a = Math.min(1, 0.25 + Math.max(0, prog - i + 1) * 0.4) * (0.75 + 0.25 * Math.sin(time / 500 + i)); g.fillStyle(0xfff3d0, a).fillRect(vx + x0 - 1, y0 - 1, 3, 3).fillStyle(0xffffff, a).fillRect(vx + x0 - 2, y0, 5, 1).fillRect(vx + x0, y0 - 2, 1, 5); }
+      const n = Math.round(Math.hypot(x1 - x0, y1 - y0) / 3);
+      for (let j = 1; j < n * k; j++) g.fillStyle(0xffc4da, 0.75).fillRect(vx + Math.round(x0 + ((x1 - x0) * j) / n), Math.round(y0 + ((y1 - y0) * j) / n), 1, 1);
+    }
+    if (star && star.k >= 0) {
+      if (this.lastStar !== star.id) { this.lastStar = star.id; audio.play("star"); }
+      const x = vx + 120 + hash2(star.id % 9973, 1, 84) * 260 - star.k * 110, y = 206 + hash2(star.id % 9973, 2, 84) * 46 + star.k * 46;
+      for (let i = 0; i < 16; i++) g.fillStyle(i < 3 ? 0xffffff : 0xcfdcff, (1 - i / 16) * Math.sin(star.k * Math.PI)).fillRect(Math.round(x + i * 2.4), Math.round(y - i), i < 3 ? 2 : 1, i < 2 ? 2 : 1);
+    }
+  }
+  private lastStar = 0;
 }
 
 export function createGame(parent: HTMLElement, bridge: GameBridge): Phaser.Game {
-  const game = new Phaser.Game({
+  return new Phaser.Game({
     type: Phaser.AUTO,
     parent,
-    backgroundColor: "#1d2342",
+    backgroundColor: "#14122a",
     pixelArt: true,
     roundPixels: true,
+    // One texture per batch: measured ~50% faster fragments than the 16-way shader on software and weak GPUs.
+    render: { maxTextures: 1 },
     scale: { mode: Phaser.Scale.RESIZE, width: "100%", height: "100%" },
     scene: [WorldScene],
     disableContextMenu: true,
@@ -466,5 +703,4 @@ export function createGame(parent: HTMLElement, bridge: GameBridge): Phaser.Game
     audio: { noAudio: true },
     callbacks: { preBoot: (g) => g.registry.set("bridge", bridge) },
   });
-  return game;
 }

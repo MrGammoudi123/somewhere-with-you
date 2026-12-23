@@ -1,0 +1,34 @@
+import { and, eq, inArray, lte, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { worldState } from "@/db/schema";
+import { KEYS, WORLD_KEYS } from "./activities";
+import { LANTERN_KEYS } from "./midnight-server";
+
+export const SYNC_KEYS = [...WORLD_KEYS.map((k) => KEYS[k]), LANTERN_KEYS.host, LANTERN_KEYS.guest];
+export type StateRow = { key: string; value: unknown; updatedAt: Date };
+
+/** The handful of small rows both clients follow. Private photos and letters are never part of it. */
+export const syncRows = (): Promise<StateRow[]> => db.select().from(worldState).where(inArray(worldState.key, SYNC_KEYS));
+
+/** Changes whenever any row is added or updated, so an unchanged world costs no bandwidth. */
+export const revision = (rows: StateRow[]) => rows.reduce((n, r) => n + r.updatedAt.getTime(), rows.length);
+
+/** At most one write per minute, no matter how many requests or tabs race for it. */
+export async function countSharedMinute(rows: StateRow[], now: Date) {
+  const row = rows.find((r) => r.key === KEYS.together);
+  const due = new Date(now.getTime() - 60_000);
+  if (row && row.updatedAt > due) return;
+  await db.insert(worldState).values({ key: KEYS.together, value: { minutes: 0 }, updatedAt: now }).onConflictDoUpdate({
+    target: worldState.key,
+    set: { value: sql`jsonb_build_object('minutes', coalesce((${worldState.value}->>'minutes')::int, 0) + 1)`, updatedAt: now },
+    setWhere: and(eq(worldState.key, KEYS.together), lte(worldState.updatedAt, due)),
+  });
+}
+
+export async function countFlower() {
+  const now = new Date();
+  await db.insert(worldState).values({ key: KEYS.flowers, value: { n: 1 }, updatedAt: now }).onConflictDoUpdate({
+    target: worldState.key,
+    set: { value: sql`jsonb_build_object('n', coalesce((${worldState.value}->>'n')::int, 0) + 1)`, updatedAt: now },
+  });
+}

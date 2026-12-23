@@ -1,5 +1,7 @@
 # M007 — Multiplayer Midnight Finale
 
+> Since M007.2 the interface is in Tunisian Arabizi. Button names below are the original English ones: Start rehearsal = *Abda er répétition*, Light my half = *Ach3el nossek*, Return to island = *Arja3 lel jzira*, Replay finale = *3awed choufha*, Enter Castle Library = *Od5el lel maktba*. Current instructions: [M007.2](M007_2_PERSONAL_WORLD.md).
+
 ## Play the sequence
 
 Use the existing Host and Guest accounts and travel to the Arrival Bridge.

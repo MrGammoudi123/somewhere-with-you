@@ -4,6 +4,9 @@
 
 Why: pixel art is the only option that is (a) producible by us at quality in 9 days, (b) crisp and light on phones, (c) consistent across generated and hand-drawn pieces, and (d) cozy. A private island makes the "only two of us" fantasy literal, and the sakura gives the New Year / spring promise.
 
+## M007.2 refinements
+Sidi-Bou-Saïd accents (white lime, `#1f5a97`/`#2f78bd` doors, zellige, bougainvillea, jasmine); one-pixel dark contour on characters and props; ordered dithering for soft tones; 20×28 character frames; light revealed by a banded light map; Jersey 15 for pixel text because every Arabizi digit stays distinct. All art and sound is original and generated in code. Fonts: Jersey 15 and Nunito, SIL Open Font License, self-hosted via Fontsource.
+
 ## Palette
 | Role | Colours |
 |---|---|

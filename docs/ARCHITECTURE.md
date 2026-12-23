@@ -21,6 +21,15 @@ PostgreSQL (Drizzle): players, sessions, presence, messages, interactions, journ
 
 Shared, engine-free logic lives in `src/game/map.ts` (map data, collision, reachability) so the server can validate positions later and Vitest can test it without a browser.
 
+## M007.2 additions
+
+- `src/game/rooms.ts` — rooms, seats, spots and collision as pure data. Client and server use the same functions; rooms are disjoint coordinate regions, so presence rows are unchanged.
+- `src/lib/activities.ts` — cooperative rules as pure reducers. `/api/world/act` runs them in a transaction under an advisory lock, after checking the player's stored position.
+- Shared state lives in `world_state` under `m0072:*`. `/api/world/sync` returns it only when its revision changes, together with the midnight clock.
+- `/api/world/memories` — private letter, photos, captions. Never part of sync; refused to the guest before midnight.
+- `src/game/couple.ts` — dance, hand-holding and shooting stars as functions of the server clock, so both screens agree without extra traffic.
+- `syncDelay` in `src/game/net.ts` — 100 ms while anyone moves, up to 0.9 s when both are still, 2 s alone, 3 s hidden. Local actions wake it at once.
+
 ## ADRs
 
 ### ADR-001 — Phaser 3 for rendering
@@ -37,7 +46,7 @@ $5–15/month tier: one Node host (Railway/Fly/Render) for Next.js, managed Post
 Two fixed identities (`host`, `guest`) seeded from invitation codes held only in environment variables. No public sign-up. No personal media in git (see SECURITY.md, PERSONAL_CONTENT.md).
 
 ## Known limitations (honest list)
-- Presence timeout is 8 s; no server-side movement validation (acceptable: two trusted players).
+- Presence timeout is 8 s. The server corrects positions inside walls and gates the library, but does not check walking speed (two trusted players).
 - Chat/journal are plaintext in the database (encrypted at rest by the host if enabled).
 - Brute-force limiter is per-process memory — fine for one instance.
-- Interiors are not built yet; doors only mark where they will be.
+- The cinema is still only a facade.

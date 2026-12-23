@@ -1,0 +1,196 @@
+/**
+ * Rooms, seats and interaction spots. Pure geometry shared by client, server and tests.
+ * Each room is a disjoint coordinate region, so the existing presence rows need no migration.
+ */
+import type { Dir } from "./bridge";
+import { GALLERY, GALLERY_DOOR, GALLERY_EXIT, GALLERY_FRAMES, galleryCollides, gallerySpawn, inGallery } from "./gallery";
+import { buildMap, collides, MAP_H, MAP_W, TILE, type WorldMap } from "./map";
+
+export type Point = { x: number; y: number };
+export type RoomId = "gallery" | "cafe-in" | "home-in" | "vista";
+export type SpotId =
+  | "station-a" | "station-b" | "deck" // café
+  | "decor" | "fire" | "vase" // home
+  | "tree" | "cinema" // island
+  | "book" | "library" | "pizza" | "months"; // castle library
+export type Seat = { id: string; x: number; y: number; dir: Dir; stand: Point };
+export type Action =
+  | { kind: "enter" | "exit"; room: RoomId }
+  | { kind: "spot"; id: SpotId };
+
+type Rect = readonly [l: number, t: number, r: number, b: number];
+type Spot = { id: SpotId; x: number; y: number; r: number };
+export type Room = {
+  id: RoomId;
+  x: number; y: number; w: number; h: number;
+  door: Point; doorR: number;
+  exit: Point; exitR: number;
+  spawnGap: number;
+  walk: readonly Rect[]; // union of walkable floor, local px
+  solids: readonly Rect[]; // furniture, local px
+  seats: readonly Seat[];
+  spots: readonly Spot[];
+};
+
+const seat = (ox: number, id: string, x: number, y: number, dir: Dir, dy = 14): Seat => ({ id, x: ox + x, y, dir, stand: { x: ox + x, y: y + dy } });
+
+const CX = 2048, HX = 3200, VX = 4400;
+
+export const ROOMS: Record<RoomId, Room> = {
+  gallery: {
+    id: "gallery", ...GALLERY, door: GALLERY_DOOR, doorR: 28, exit: GALLERY_EXIT, exitR: 28, spawnGap: 12,
+    walk: [[17, 59, 255, 193]], solids: [],
+    seats: [
+      { id: "g-l", x: GALLERY.x + 91, y: 129, dir: "right", stand: { x: GALLERY.x + 91, y: 146 } },
+      { id: "g-r", x: GALLERY.x + 181, y: 129, dir: "left", stand: { x: GALLERY.x + 181, y: 146 } },
+    ],
+    spots: [
+      ...GALLERY_FRAMES.map((f) => ({ id: f.id as SpotId, x: f.x, y: f.y, r: 30 })),
+      { id: "book", x: GALLERY.x + 136, y: 152, r: 14 },
+    ],
+  },
+  "cafe-in": {
+    id: "cafe-in", x: CX, y: 0, w: 304, h: 208,
+    door: { x: 200, y: 376 }, doorR: 20, exit: { x: CX + 152, y: 190 }, exitR: 20, spawnGap: 12,
+    walk: [[14, 62, 290, 196]],
+    solids: [[88, 60, 240, 90], [66, 134, 102, 156], [202, 134, 266, 154], [14, 60, 36, 82], [258, 60, 290, 80]],
+    seats: [
+      seat(CX, "c-l", 54, 152, "right", 0), seat(CX, "c-r", 114, 152, "left", 0),
+      seat(CX, "s-l", 221, 151, "down"), seat(CX, "s-r", 247, 151, "down"),
+    ],
+    spots: [
+      { id: "station-a", x: CX + 126, y: 100, r: 24 },
+      { id: "station-b", x: CX + 202, y: 100, r: 24 },
+      { id: "deck", x: CX + 84, y: 162, r: 34 },
+    ],
+  },
+  "home-in": {
+    id: "home-in", x: HX, y: 0, w: 288, h: 208,
+    door: { x: 760, y: 168 }, doorR: 20, exit: { x: HX + 144, y: 190 }, exitR: 20, spawnGap: 12,
+    walk: [[14, 62, 274, 196]],
+    solids: [[114, 56, 174, 72], [18, 116, 82, 137], [222, 60, 272, 110], [204, 60, 221, 76], [194, 136, 242, 157], [22, 60, 54, 77], [82, 58, 104, 74], [174, 74, 198, 86]],
+    seats: [
+      seat(HX, "h-l", 37, 134, "down"), seat(HX, "h-r", 63, 134, "down"),
+      seat(HX, "f-l", 128, 98, "up", 0), seat(HX, "f-r", 160, 98, "up", 0),
+    ],
+    spots: [
+      { id: "decor", x: HX + 38, y: 88, r: 20 },
+      { id: "fire", x: HX + 144, y: 86, r: 24 },
+      { id: "vase", x: HX + 218, y: 168, r: 22 },
+    ],
+  },
+  vista: {
+    id: "vista", x: VX, y: 0, w: 480, h: 448,
+    door: { x: 784, y: 612 }, doorR: 26, exit: { x: VX + 240, y: 442 }, exitR: 13, spawnGap: 10,
+    walk: [[156, 398, 324, 424], [218, 398, 262, 446]],
+    solids: [[290, 396, 312, 408], [164, 396, 176, 406]],
+    seats: [seat(VX, "v-l", 229, 404, "up", 10), seat(VX, "v-r", 251, 404, "up", 10)],
+    spots: [],
+  },
+};
+export const ROOM_IDS = Object.keys(ROOMS) as RoomId[];
+
+/** Where the shared tree grows, and the two outside spots. */
+export const TREE_PLOT = { x: 240, y: 144 } as const;
+const ISLAND_SPOTS: Spot[] = [
+  { id: "tree", x: 240, y: 154, r: 30 },
+  { id: "cinema", x: 760, y: 378, r: 20 },
+];
+
+let cached: WorldMap | null = null;
+export const islandMap = () => (cached ??= buildMap());
+
+let benches: Seat[] | null = null;
+export function islandSeats(): Seat[] {
+  if (benches) return benches;
+  const m = islandMap();
+  benches = m.objects.filter((o) => o.kind === "bench" || o.kind === "picnic").flatMap((o) => {
+    const y = (o.ty + 1) * TILE - 3;
+    const xs = o.kind === "bench" ? [o.tx * TILE + 9, o.tx * TILE + 23] : [o.tx * TILE + 14, o.tx * TILE + 34];
+    return xs.map((x, i) => ({ id: `b${o.tx}-${o.ty}-${i}`, x, y: o.kind === "bench" ? y : y + 6, dir: "down" as const, stand: { x, y: y + 14 } }));
+  });
+  return benches;
+}
+
+export function roomAt(p: Point): Room | null {
+  if (inGallery(p)) return ROOMS.gallery;
+  return ROOM_IDS.map((id) => ROOMS[id]).find((r) => p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h) ?? null;
+}
+export function roomSpawn(room: Room, role: "host" | "guest"): Point & { dir: Dir } {
+  if (room.id === "gallery") return gallerySpawn(role);
+  return { x: room.exit.x + (role === "host" ? -room.spawnGap : room.spawnGap), y: room.exit.y - (room.id === "vista" ? 16 : 4), dir: "up" };
+}
+
+/** Feet hitbox (8 × 4.5 px) against the room or the island. */
+export function blocked(p: Point): boolean {
+  const room = roomAt(p);
+  if (!room) return p.x < 4 || p.y < 5 || p.x > MAP_W * TILE - 4 || p.y > MAP_H * TILE - 1 || collides(islandMap(), p.x, p.y);
+  if (room.id === "gallery") return galleryCollides(p);
+  const x = p.x - room.x, y = p.y - room.y;
+  // Each feet corner must stand on some floor rect; no overlap with furniture.
+  for (const cx of [x - 4, x + 4]) for (const cy of [y - 4, y + 0.5]) if (!room.walk.some(([l, t, r, b]) => cx >= l && cx <= r && cy >= t && cy <= b)) return true;
+  return room.solids.some(([l, t, r, b]) => x + 4 > l && x - 4 < r && y + 0.5 > t && y - 4 < b);
+}
+
+/** Closest standable point, staying in the same room (used after sitting, refreshes and corrections). */
+export function nearestFree(p: Point): Point {
+  if (!blocked(p)) return p;
+  const home = roomAt(p)?.id ?? null;
+  for (let r = 2; r <= 96; r += 2)
+    for (let a = 0; a < 16; a++) {
+      const t = (a / 16) * Math.PI * 2 + Math.PI / 2; // try "in front" (down) first
+      const q = { x: Math.round(p.x + Math.cos(t) * r), y: Math.round(p.y + Math.sin(t) * r) };
+      if ((roomAt(q)?.id ?? null) === home && !blocked(q)) return q;
+    }
+  const room = roomAt(p);
+  return room ? roomSpawn(room, "host") : { x: 29.5 * TILE, y: 33 * TILE };
+}
+
+/** A midpoint where both partners fit side by side, so couple poses never end inside a wall. */
+export function pairAnchor(p: Point, gap = 10): Point {
+  const fits = (q: Point) => !blocked({ x: q.x - gap, y: q.y }) && !blocked({ x: q.x + gap, y: q.y }) && !blocked(q);
+  const home = roomAt(p)?.id ?? null;
+  for (let r = 0; r <= 64; r += 2)
+    for (let a = 0; a < (r ? 16 : 1); a++) {
+      const t = (a / 16) * Math.PI * 2;
+      const q = { x: Math.round(p.x + Math.cos(t) * r), y: Math.round(p.y + Math.sin(t) * r) };
+      if ((roomAt(q)?.id ?? null) === home && fits(q)) return q;
+    }
+  return { x: Math.round(p.x), y: Math.round(p.y) };
+}
+
+const near = (a: Point, b: Point, d: number) => Math.hypot(a.x - b.x, a.y - b.y) <= d;
+
+export const seatsHere = (p: Point): readonly Seat[] => roomAt(p)?.seats ?? islandSeats();
+export function seatNear(p: Point, taken?: Point | null, range = 24): Seat | null {
+  let best: Seat | null = null, bd = range;
+  for (const s of seatsHere(p)) {
+    if (taken && near(s, taken, 6)) continue;
+    const d = Math.hypot(s.x - p.x, s.y - p.y);
+    if (d <= bd) { best = s; bd = d; }
+  }
+  return best;
+}
+export const isSeat = (p: Point) => seatsHere(p).some((s) => near(s, p, 2));
+
+export function actionAt(p: Point): Action | null {
+  const room = roomAt(p);
+  if (!room) {
+    for (const id of ROOM_IDS) if (near(p, ROOMS[id].door, ROOMS[id].doorR)) return { kind: "enter", room: id };
+    const s = ISLAND_SPOTS.find((q) => near(p, q, q.r));
+    return s ? { kind: "spot", id: s.id } : null;
+  }
+  if (near(p, room.exit, room.exitR)) return { kind: "exit", room: room.id };
+  let best: Spot | null = null, bd = Infinity;
+  for (const s of room.spots) {
+    const d = Math.hypot(s.x - p.x, s.y - p.y);
+    if (d <= s.r && d < bd) { best = s; bd = d; }
+  }
+  return best ? { kind: "spot", id: best.id } : null;
+}
+
+/** Server-side proximity guard, a little wider than the prompt to tolerate sync latency. */
+export function nearSpot(p: Point, id: SpotId): boolean {
+  const all = [...ISLAND_SPOTS, ...ROOM_IDS.flatMap((r) => ROOMS[r].spots)];
+  return all.some((s) => s.id === id && near(p, s, s.r + 20));
+}

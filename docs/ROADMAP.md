@@ -4,16 +4,17 @@ Release target: **Dec 31 2026**. Rule: every mission ships *working functionalit
 
 Legend: ✅ done & evidenced · 🟡 partly done · ⬜ not started · ❌ cut
 
-## Current status — 22 December 2026
+## Current status — 23 December 2026
 
-**Built:** Pixel-art island, keyboard and touch controls, two-player movement sync, chat, couple interactions, and a persistent shared journal. The invitation-login fix is included: changing invitation codes updates only the stored invitation hashes and preserves player IDs and saved data. Host and guest login, rejection of old/invalid codes, and data preservation were [tested locally on PostgreSQL](INVITATION_TEST_RESULTS.md). The owner reports successful Host/Guest login, shared movement and Journal on two browser sessions on one Windows PC. The offline Midnight prototype remains separate. This branch implements M007 in the existing multiplayer game; see [M007 rehearsal instructions](M007_MIDNIGHT.md) and [observed test results](M007_TEST_RESULTS.md).
+**Built:** everything from M001–M007.1 plus **M007.2**: English system UI and Tunisian Arabizi narrative, redrawn pixel art and lighting, café, shared garden, furnished home, starry pier, walking hand in hand, dancing, flower gifts, and an in-game editor for the private letter, photos and captions. No database migration. See [how to play, run and integrate](M007_2_PERSONAL_WORLD.md), [observed results](M007_2_TEST_RESULTS.md) and the [changelog](../CHANGELOG.md).
 
 **Next, in order:**
-1. **M007 private review:** Follow the exact [local rehearsal steps](M007_MIDNIGHT.md), review the reveal, and supply/approve the private message.
-2. **Verify on real devices:** Run two independent devices/networks and confirm the existing world and midnight sequence.
-3. **Find and verify free private hosting (not started here):** Validate the server and persistent PostgreSQL under the free tier without exposing private data. Test access, touch controls, sync and reconnect from two real devices on different networks. Rehearse the finale before launch.
+1. **Read the Arabizi in the game** and adjust `src/i18n/tn.ts` where it does not sound like you two.
+2. **Real devices:** two phones/computers on two networks (release checklist 1, 2, 7, 8). Listen to the music once.
+3. **Add the private letter and photos** from the host menu.
+4. **Full 60-second rehearsal** on a disposable database, then freeze changes until after New Year.
 
-Café activities, the furnished home and cinema are later work. This repo hosts the source code; it is not a live game deployment.
+This repository hosts the source; M007.2 was not pushed or deployed by its author.
 
 ## Priority tiers
 - **P0 (must ship):** invitation access, two players moving together, bridge meeting, plaza, Midnight Hill finale w/ countdown + fireworks + personal message + replay, persistence, mobile+desktop controls, hug/hold hands/sit/wave, chat.
@@ -46,20 +47,20 @@ Café activities, the furnished home and cinema are later work. This repo hosts 
 ### M004 — Visual world (Dec 25) 🟡
 - [x] Original procedural pixel-art set: terrain, 11 prop types, 3 buildings, animated water, lighting
 - [x] Character sheet generator with 3 hair styles + colours, 4-direction walk
-- [ ] Hand-painted pass: interiors, café/cinema props, home furniture, UI kit
+- [x] Second art pass: interiors, facades, furniture, characters, UI kit, light map (M007.2)
 - [ ] Screenshot-based visual regression (`tests/visual`)
 
 ### M005 — Couple interactions (Dec 26) 🟡
 - [x] Consent-based hug + hold hands with synchronized aligned poses
 - [x] Sit, wave, emotes, chat bubbles
-- [ ] Gifts, flowers, dancing (P1)
+- [x] Flower gift, synchronized dance, walking hand in hand (M007.2)
 
 ### M006 — Activities & persistence (Dec 27) 🟡
 - [x] Shared journal (PostgreSQL)
-- [ ] Café: two-seat table + personalised question deck
-- [ ] Secret Garden: planted tree that grows by real dates
+- [x] Café: two-seat table, editable question deck, cooperative pizza and coffee (M007.2)
+- [x] Secret Garden: shared tree that grows by real Tunis dates (M007.2)
 - [ ] Hidden letters + scheduled unlock (needs her/him private content file)
-- [ ] Home interior + persistent furniture
+- [x] Home interior + persistent decoration (M007.2)
 - [ ] Synced cinema (video URL + playback clock)
 - [ ] One co-op mini game (memory match)
 
@@ -80,6 +81,13 @@ Café activities, the furnished home and cinema are later work. This repo hosts 
 - [x] Existing presence coordinates; no schema change or private content import
 - [ ] Owner approval of photos, captions and final midnight message; physical devices and live Arena QA
 - [Local Windows rehearsal](M007_1_MEMORY_GALLERY.md) · [Observed test results](M007_1_TEST_RESULTS.md)
+
+### M007.2 — Personal world & creative experience 🟡 **← owner review pending**
+- [x] Arabizi strings centralized and tested; art, light, sound and finale upgraded
+- [x] Café, garden, home, pier, couple interactions, private-content editor
+- [x] Adaptive sync: 22 requests per 10 s for both idle clients (one idle client alone used 58)
+- [ ] Native-speaker read-through, physical devices, audio check, live Netlify verification
+- Cut for now: cinema interior and a mini-game
 
 ### M008 — QA (Dec 29) ⬜  · M009 — Release candidate (Dec 30) ⬜  · M010 — Launch (Dec 31) ⬜
 See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).

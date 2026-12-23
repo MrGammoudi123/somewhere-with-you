@@ -52,7 +52,7 @@ export const messages = pgTable("messages", {
 /** Couple interactions that need the other player's consent (hug, hold hands). */
 export const interactions = pgTable("interactions", {
   id: serial("id").primaryKey(),
-  kind: text("kind").notNull(), // "hug" | "hands"
+  kind: text("kind").notNull(), // "hug" | "hands" | "dance" | "flower"
   fromId: integer("from_id").notNull(),
   toId: integer("to_id").notNull(),
   status: text("status").notNull().default("pending"), // pending | accepted | declined
@@ -80,6 +80,8 @@ export const worldState = pgTable("world_state", {
 export type Appearance = {
   skin: string;
   hair: string;
-  hairStyle: "short" | "long" | "bun";
+  hairStyle: "short" | "long" | "bun" | "curly";
   outfit: string;
+  /** Optional (M007.2); older rows simply do not have it. */
+  accessory?: "none" | "jasmine" | "glasses" | "scarf";
 };
