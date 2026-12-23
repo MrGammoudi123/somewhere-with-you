@@ -79,7 +79,7 @@ export default function MemoryGallery({ zone, bridge, touch, request = liveReque
   });
   if(!room && zone!=="hill" && near!=="enter")return null;
   const frame=GALLERY_FRAMES.find(f=>f.id===near);
-  const buttonLabel=near==="enter"?T.gallery.enter:near==="exit"?T.gallery.exitBtn:frame?"Chouf: "+frame.title:"";
+  const buttonLabel=near==="enter"?T.gallery.enter:near==="exit"?T.gallery.exitBtn:frame?"Open: "+frame.title:"";
   const cardFrame = card ? GALLERY_FRAMES.find(f=>f.id===card) : undefined;
   return <>
     <aside aria-label={T.gallery.hudTitle} className={`absolute left-1/2 z-20 w-[min(90vw,350px)] -translate-x-1/2 rounded-xl border border-[#e7c18e]/50 bg-[#292235]/95 px-3 py-2 text-center text-xs text-[#fff0cf] shadow-lg ${touch?"bottom-[13.4rem]":room?"bottom-16":"bottom-28"}`}>

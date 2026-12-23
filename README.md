@@ -22,7 +22,7 @@ Target: playable and deployed before **midnight, December 31 2026** — and kept
 | Shared journal (PostgreSQL) | ✅ implemented |
 | Character creator (name, hair, skin, outfit) | ✅ implemented |
 | Secret Garden: shared planting and watering; café coffee and shared question deck | ✅ M008 implemented |
-| Tunisian Arabizi interface and optional synthesized sound effects | ✅ M008 implemented |
+| English interface, Tunisian story and optional synthesized sound effects | ✅ M008 implemented |
 | Castle Library and three placeholder memory frames | ✅ M007.1 implemented |
 | Additional interiors, mini-games, scheduled letters, cinema, voice | ⏳ planned (see docs/ROADMAP.md) |
 | **Midnight Hill finale (countdown, fireworks, surprise, replay)** | ✅ M007 implemented; release acceptance pending |

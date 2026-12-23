@@ -3,7 +3,7 @@
 ## M008 — Tunisian copy, shared co-op activities, sound (this release)
 
 ### Added
-- **Centralized Tunisian Arabizi copy** in `src/lib/i18n.ts` (gate, intro, creator, HUD, menus, consent, journal, midnight, gallery, errors, zone names). Names, the game name and player-written messages are untouched.
+- **English system UI and Tunisian Arabizi narrative** in `src/lib/i18n.ts` (gate, intro, creator, HUD, menus, consent, journal, midnight, gallery, errors, zone names). Names, the game name and player-written messages are untouched.
 - **Secret Garden (co-op):** plant the seed solo, then water together. The tree grows through 6 stages (empty soil → full bloom), stored server-side and identical on every device. Simultaneous waterings complete exactly once.
 - **Café (co-op):** complementary coffee task (host grinds, guest pours); both presses within 60 s complete one coffee and increment a shared counter.
 - **Question of the night:** a 10-prompt editable deck (`src/game/questions.ts`). Partner answers stay hidden until you have answered yourself. "Next question" clears answers.
@@ -13,7 +13,7 @@
 - Tests: `tests/unit/coop.test.ts`, `tests/unit/i18n.test.ts`, `tests/integration/m008-coop-api.mjs`, `tests/integration/m008-browser.mjs`.
 
 ### Changed
-- Gallery frame titles and details, Midnight HUD and finale copy, and couple-interaction server messages are now Arabizi.
+- Gallery memory titles/details and the Midnight story remain Tunisian; menus, controls, status/error messages and system metadata are English.
 - Enter no longer steals focus while typing an answer or journal entry.
 - Input validation runs before the presence check on co-op answers.
 - The garden trunk tile is solid.

@@ -82,7 +82,7 @@ Café activities, the furnished home and cinema are later work. This repo hosts 
 - [Local Windows rehearsal](M007_1_MEMORY_GALLERY.md) · [Observed test results](M007_1_TEST_RESULTS.md)
 
 ### M008 — Tunisian voice, co-op island (Dec 28, this release) 🟡
-- [x] Centralized Tunisian Arabizi copy in `src/lib/i18n.ts`; all visible screens switched; names and player messages untouched
+- [x] Centralized Tunisian Arabizi copy in `src/lib/i18n.ts`; English controls/system UI, Tunisian narrative and questions; names and player messages untouched
 - [x] Secret Garden co-op: solo planting, shared watering, 6 persistent growth stages ([tests](M008_TEST_RESULTS.md))
 - [x] Café co-op: complementary coffee roles, shared counter, editable question-of-the-night deck with reveal-after-reply
 - [x] Original synthesized sound effects with mute toggle (no audio files)

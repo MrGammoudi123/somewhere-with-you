@@ -344,13 +344,13 @@ export default function GameView({ info, onLogout, onEditLook, request = liveReq
               onOpenQuestion={() => setQuestionOpen(true)}
             />
             <div className="flex gap-1.5">
-              <button className={`btn glass !px-3 ${near ? "!bg-pink-400/60" : ""}`} onClick={() => couple("hug")} title={T.hud.hugTitle}>
+              <button className={`btn glass !px-3 ${near ? "!bg-pink-400/60" : ""}`} onClick={() => couple("hug")} title={T.hud.hugTitle} aria-label={T.hud.hug}>
                 🤗 <span className="hidden sm:inline">{T.hud.hug}</span>
               </button>
-              <button className={`btn glass !px-3 ${near ? "!bg-pink-400/60" : ""}`} onClick={() => couple("hands")} title={T.hud.handsTitle}>
+              <button className={`btn glass !px-3 ${near ? "!bg-pink-400/60" : ""}`} onClick={() => couple("hands")} title={T.hud.handsTitle} aria-label={T.hud.hands}>
                 🤝 <span className="hidden sm:inline">{T.hud.hands}</span>
               </button>
-              <button className={`btn glass !px-3 ${sitting ? "!bg-white/30" : ""}`} onClick={() => setSitting(!!bridge.current?.scene?.toggleSit())} title={T.hud.sitTitle}>
+              <button className={`btn glass !px-3 ${sitting ? "!bg-white/30" : ""}`} onClick={() => setSitting(!!bridge.current?.scene?.toggleSit())} title={T.hud.sitTitle} aria-label={T.hud.sit}>
                 🪑 <span className="hidden sm:inline">{T.hud.sit}</span>
               </button>
             </div>

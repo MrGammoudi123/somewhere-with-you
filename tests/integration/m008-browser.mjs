@@ -77,10 +77,10 @@ function watch(page, who) {
 async function enterGame(page, who, role) {
   await page.goto(base + "/");
   await page.fill("#code", codes[role]);
-  await page.getByRole("button", { name: "Ysel el beb" }).click();
+  await page.getByRole("button", { name: "Open the gate" }).click();
   // Fresh players: skip the intro, then accept the default look.
-  await page.getByRole("button", { name: "Fout" }).click({ timeout: 20000 }).catch(() => {});
-  const save = page.getByRole("button", { name: "Heka ene 💗" });
+  await page.getByRole("button", { name: "Skip" }).click({ timeout: 20000 }).catch(() => {});
+  const save = page.getByRole("button", { name: "Save my look" });
   if (await save.isVisible({ timeout: 15000 }).catch(() => false)) await save.click();
   await page.locator("canvas").first().waitFor({ timeout: 30000 });
   void who;
@@ -120,11 +120,11 @@ try {
   pass("garden screen loads for both players at their saved positions");
 
   // Plant (solo), then shared watering.
-  await host.getByRole("button", { name: "Zra3 el bzra" }).click({ timeout: 15000 });
+  await host.getByRole("button", { name: "Plant the seed" }).click({ timeout: 15000 });
   await sleep(800);
-  await host.getByRole("button", { name: /Sqi m3a/ }).click();
+  await host.getByRole("button", { name: /Water with/ }).click();
   await sleep(600);
-  await guest.getByRole("button", { name: /Sqi m3a/ }).click({ timeout: 15000 });
+  await guest.getByRole("button", { name: /Water with/ }).click({ timeout: 15000 });
   await sleep(2000);
   await host.screenshot({ path: `${shots}/03-garden-growing-host.png` });
   await guest.screenshot({ path: `${shots}/04-garden-growing-guest.png` });
@@ -142,19 +142,19 @@ try {
   await host.locator("canvas").first().waitFor();
   await guest.locator("canvas").first().waitFor();
   await sleep(2000);
-  await host.getByRole("button", { name: "Ta7en el 9ahwa 🫘" }).click({ timeout: 15000 });
+  await host.getByRole("button", { name: "Grind the coffee 🫘" }).click({ timeout: 15000 });
   await sleep(500);
-  await guest.getByRole("button", { name: "Sob el 7lib 🥛" }).click({ timeout: 15000 });
+  await guest.getByRole("button", { name: "Pour the milk 🥛" }).click({ timeout: 15000 });
   await sleep(1500);
   await host.screenshot({ path: `${shots}/05-cafe-coffee-host.png` });
-  await host.getByRole("button", { name: "❓ Su2al lyoum" }).click();
+  await host.getByRole("button", { name: "❓ Question of the day" }).click();
   await host.locator("#coop-answer").fill("Ma n7ebch nkoun wa7di fel lyoum, ma3ana t3ayet 3al kahwa.");
-  await host.getByRole("button", { name: "Sajjel jawabi" }).click();
+  await host.getByRole("button", { name: "Save answer" }).click();
   await sleep(800);
   await host.screenshot({ path: `${shots}/06-question-waiting-host.png` });
-  await guest.getByRole("button", { name: "❓ Su2al lyoum" }).click();
+  await guest.getByRole("button", { name: "❓ Question of the day" }).click();
   await guest.locator("#coop-answer").fill("Iyeh, bel 3echa 💗");
-  await guest.getByRole("button", { name: "Sajjel jawabi" }).click();
+  await guest.getByRole("button", { name: "Save answer" }).click();
   await sleep(2000);
   await host.screenshot({ path: `${shots}/07-question-revealed-host.png` });
   await guest.screenshot({ path: `${shots}/08-question-revealed-guest.png` });

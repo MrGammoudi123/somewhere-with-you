@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { T, fill, flattenStrings } from "@/lib/i18n";
 import { ZONES } from "@/game/map";
 
-describe("centralized Tunisian Arabizi copy", () => {
+describe("English interface and Tunisian narrative", () => {
   const strings = flattenStrings(T);
 
   it("no player-facing string is empty (except the intentionally blank outside zone blurb)", () => {
@@ -32,8 +32,22 @@ describe("centralized Tunisian Arabizi copy", () => {
     expect(strings.some(([, v]) => /^\s*(Message|Chat) sent/i.test(v))).toBe(false);
   });
 
+  it("keeps system controls and menus in English while preserving story dialogue", () => {
+    expect(T.hud.hug).toBe("Hug");
+    expect(T.hud.hands).toBe("Hold hands");
+    expect(T.hud.journal).toContain("Shared journal");
+    expect(T.hud.look).toContain("Change my look");
+    expect(T.hud.chatHistory).toContain("Chat history");
+    expect(T.hud.leave).toContain("Leave for now");
+    expect(T.hud.sound).toContain("Sound: On");
+    expect(T.midnight.startRehearsal).toBe("Start rehearsal");
+    expect(T.gallery.enter).toBe("Enter Castle Library");
+    expect(T.midnight.newYear).toBe("3am jdid m3a b3adhna!");
+    expect(T.zones.garden.blurb).toBe("Chay mkhabba bin el ward.");
+  });
+
   it("fill() substitutes named placeholders and leaves unknown ones visible", () => {
-    expect(fill(T.hud.here, { name: "Eya" })).toBe("Eya hna");
+    expect(fill(T.hud.here, { name: "Eya" })).toBe("Eya is here");
     expect(fill("{a} and {b}", { a: 1 })).toBe("1 and {b}");
   });
 });
