@@ -1,5 +1,6 @@
 /** Four interiors, each painted once to its own texture, plus their small animated or changeable parts. */
 import type Phaser from "phaser";
+import { makeCinema } from "./cinema-art";
 import { hash2 } from "./map";
 import { addTexture, canvas, contact, disc, dither, foliage, noise, outline, R, rgb, shade, type Ctx } from "./pixels";
 import { ROOMS } from "./rooms";
@@ -51,7 +52,7 @@ function chairSide(c: Ctx, x: number, y: number, back: -1 | 1, col: string) {
 }
 
 export function makeInteriors(scene: Phaser.Scene) {
-  cafe(scene); home(scene); library(scene); vista(scene); parts(scene);
+  cafe(scene); home(scene); library(scene); vista(scene); parts(scene); makeCinema(scene);
 }
 
 function cafe(scene: Phaser.Scene) {

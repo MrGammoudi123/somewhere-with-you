@@ -40,6 +40,16 @@ const ART = {
   drop: ["....B.....", "....B.....", "...BBB....", "...BBB....", "..BBBBB...", "..BWBBB...", ".BWBBBBB..", ".BBBBBBB..", "..BBBBB...", ".........."],
   cards: ["..WWWWWW..", "..WVVVVW..", "PPWVWWVW..", "PRWVWVVW..", "PRWVVWVW..", "PRWVVVVW..", "PRWVWVVW..", "PPWVVVVW..", "PPWWWWWW..", ".PPPPP...."],
   star: ["....Y.....", "....Y.....", "...YYY....", "YYYYYYYYY.", ".YYWYWYY..", "..YYYYY...", "..YYYYY...", ".YYY.YYY..", ".Y.....Y..", ".........."],
+  // cinema
+  film: ["KWKKWKKWK.", "WKKWKKWKK.", "KKKKKKKKKK", "KVVVVVVVVK", "KVVYVVVVVK", "KVVYYVVVVK", "KVVYVVVVVK", "KVVVVVVVVK", "KKKKKKKKKK", ".........."],
+  play: ["..........", "..WW......", "..WWWW....", "..WWWWWW..", "..WWWWWWWW", "..WWWWWWWW", "..WWWWWW..", "..WWWW....", "..WW......", ".........."],
+  pause: ["..........", ".WWW..WWW.", ".WWW..WWW.", ".WWW..WWW.", ".WWW..WWW.", ".WWW..WWW.", ".WWW..WWW.", ".WWW..WWW.", ".WWW..WWW.", ".........."],
+  back: ["..........", "....W...W.", "...WW..WW.", "..WWW.WWW.", ".WWWWWWWW.", ".WWWWWWWW.", "..WWW.WWW.", "...WW..WW.", "....W...W.", ".........."],
+  forward: ["..........", ".W...W....", ".WW..WW...", ".WWW.WWW..", ".WWWWWWWW.", ".WWWWWWWW.", ".WWW.WWW..", ".WW..WW...", ".W...W....", ".........."],
+  expand: ["WWW....WWW", "WW......WW", "W.W....W.W", "..........", "..........", "..........", "..........", "W.W....W.W", "WW......WW", "WWW....WWW"],
+  shrink: ["W........W", ".W.W..W.W.", "..WW..WW..", ".WWW..WWW.", "..........", "..........", ".WWW..WWW.", "..WW..WW..", ".W.W..W.W.", "W........W"],
+  screen: ["..........", "YYY....YYY", "Y........Y", "..WWWWWW..", "..WVVVVW..", "..WVVVVW..", "..WWWWWW..", "Y........Y", "YYY....YYY", ".........."],
+  popcorn: ["...YWY....", ".YWWYWWY..", "YWYWWWYWY.", ".WWYWYWW..", ".RWRWRWR..", ".RWRWRWR..", ".RWRWRWR..", ".RWRWRWR..", "..RWRWR...", ".........."],
 } as const;
 export type IconName = keyof typeof ART;
 

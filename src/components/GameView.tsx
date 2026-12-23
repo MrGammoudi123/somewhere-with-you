@@ -3,14 +3,18 @@ import { gameRequest } from "@/lib/game-request";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Appearance } from "@/db/schema";
 import { audio } from "@/game/audio";
-import { GameBridge, type CoupleKind, type HudState } from "@/game/bridge";
+import { EMOJI, GameBridge, type CoupleKind, type HudState } from "@/game/bridge";
 import { GALLERY_DOOR, inGallery, type FrameId } from "@/game/gallery";
 import { NetClient, type ChatMsg, type Prompt } from "@/game/net";
-import { nearestFree, roomAt } from "@/game/rooms";
+import { nearestFree, roomAt, ROOMS, type RoomId } from "@/game/rooms";
 import { T } from "@/i18n/tn";
 import { emptyWorld, other, viewFor, type Role, type WorldView } from "@/lib/activities";
+import type { CinemaView } from "@/lib/cinema";
+import { clockText } from "@/lib/cinema-sync";
 import type { MidnightState } from "@/lib/midnight";
 import { Book, CafeStation, Deck, Decor, Dock, Fire, Garden, KeyHint } from "./Activities";
+import Cinema from "./cinema/Cinema";
+import FilmPicker from "./cinema/FilmPicker";
 import Icon, { type IconName } from "./Icon";
 import Journal from "./Journal";
 import { FrameCard, Surprise } from "./Memories";
@@ -21,13 +25,27 @@ export type Info = {
   partner: { name: string; appearance: Appearance; role: string } | null;
   position: { x: number; y: number; dir: "up" | "down" | "left" | "right" } | null;
 };
-type Panel = "journal" | "deck" | "decor" | "book" | "surprise" | FrameId;
+type Panel = "journal" | "deck" | "decor" | "book" | "surprise" | "films" | FrameId;
 const FRAMES: readonly string[] = ["library", "pizza", "months"];
 const COUPLE: [CoupleKind, IconName][] = [["hug", "hug"], ["hands", "hands"], ["dance", "dance"], ["flower", "flower"]];
 const EMOTES = ["wave", "heart", "laugh", "flower", "sparkle"] as const;
 const IDLE: HudState = { action: null, near: false, sitting: false, bothSitting: false, linked: false, canSit: false, star: 0 };
 const noChange = () => () => {};
 const isTouch = () => window.matchMedia("(pointer: coarse)").matches;
+/** What the other one just did on the shared screen. */
+function didText(who: string, v: CinemaView) {
+  const d = T.cinema.did;
+  switch (v.action) {
+    case "select": return v.film ? d.select(who, v.film.title) : "";
+    case "add": return d.add(who);
+    case "start": return d.start(who);
+    case "play": return d.play(who);
+    case "pause": return d.pause(who);
+    case "seek": return d.seek(who, clockText(v.position));
+    case "stop": return d.stop(who);
+    default: return "";
+  }
+}
 
 /** The one thing you can do right here; also bound to the E key. */
 function Go({ label, icon, onClick, touch }: { label: string; icon: IconName; onClick: () => void; touch: boolean }) {
@@ -89,6 +107,11 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
   const [sound, setSound] = useState(() => { audio.load(); return { music: audio.music, sfx: audio.sfxOn }; });
   const [wished, setWished] = useState(0);
   const [unlocked, setUnlocked] = useState(false);
+  const [engine, setEngine] = useState<{ bridge: GameBridge; net: NetClient } | null>(null);
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [showing, setShowing] = useState(false);
+  const [reaction, setReaction] = useState({ text: "", at: 0 });
   const entering = useRef(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -114,7 +137,25 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
     const b = new GameBridge(info.me, pos, roomAt(pos)?.id ?? "arrival");
     bridge.current = b;
     let counter = 0;
-    b.onZone = (id) => { setZone({ id, n: ++counter }); setMenu(false); setEmotes(false); setPanel(null); };
+    b.onZone = (id) => { setZone({ id, n: ++counter }); setMenu(false); setEmotes(false); setPanel(null); setExpanded(false); };
+    // --- cinema: names for the title card, the seat to go back to, and the partner's presses
+    const cinemaNames = (other: string): [string, string] => (role === "host" ? [info.me.name, other] : [other, info.me.name]);
+    b.cinema.names = cinemaNames(info.partner?.name ?? T.status.partner);
+    b.cinema.resume = roomAt(saved)?.id === "cinema-in" ? ROOMS["cinema-in"].seats.find((s) => Math.hypot(s.x - saved.x, s.y - saved.y) < 3)?.id ?? null : null;
+    let seen: CinemaView | null = null;
+    const unsubscribe = b.cinema.subscribe(() => {
+      const next = b.cinema.view!, prev = seen;
+      seen = next;
+      setShowing(next.show);
+      if (!prev || next.rev <= prev.rev) return;
+      const inside = b.local.zone === "cinema-in", who = b.partner?.name ?? T.status.partner;
+      if (next.action === "idle") { if (inside) say(T.cinema.did.idle); }
+      else if (next.by && next.by !== role) {
+        const text = inside ? didText(who, next) : next.action === "start" ? T.cinema.elsewhere(who) : "";
+        if (text) say(text);
+      }
+    });
+    b.cinema.onReaction = (mine, emote) => { if (!mine) setReaction({ text: T.cinema.reaction(b.partner?.name ?? T.status.partner, EMOJI[emote] ?? "✨"), at: b.serverNow() }); };
     b.onWorld = setWorld;
     b.onMidnight = (m) => midnight.current?.(m);
     const n = new NetClient(b, {
@@ -143,13 +184,14 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
       if (disposed || !host.current) return;
       game = createGame(host.current, b);
       n.start();
+      setEngine({ bridge: b, net: n });
     })();
     let last = "", linked = false;
     const poll = setInterval(() => {
       const next = JSON.stringify(b.hud);
       if (next !== last) { if (b.hud.linked && !linked) say(T.actions.walking); linked = b.hud.linked; last = next; setHud(b.hud); }
       setPartnerHere(!!b.partner?.online);
-      if (b.partner?.name) setMate(b.partner.name);
+      if (b.partner?.name) { setMate(b.partner.name); b.cinema.names = cinemaNames(b.partner.name); }
       setUnlocked(b.galleryUnlocked);
     }, 120);
     const age = setInterval(() => setClock(b.serverNow()), 1000);
@@ -159,6 +201,7 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
       disposed = true;
       clearInterval(poll);
       clearInterval(age);
+      unsubscribe();
       n.stop();
       game?.destroy(true);
       bridge.current = null;
@@ -228,7 +271,7 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
     } catch { setText(t); say(T.chat.fail); }
   }
 
-  async function enter(room: "gallery" | "cafe-in" | "home-in" | "vista") {
+  async function enter(room: RoomId) {
     const b = bridge.current;
     if (!b?.scene || entering.current) return;
     if (room !== "gallery") return b.scene.enterRoom(room);
@@ -249,11 +292,15 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
   const act = { world, role, mate, names, bridge, net, say, now: clock };
   const a = hud.action;
   const visible = showLog ? log.slice(-14) : log.slice(-4).filter((m) => clock - m.at < 13_000);
-  const inVista = zoneId === "vista", inLibrary = zoneId === "gallery";
+  const inVista = zoneId === "vista", inLibrary = zoneId === "gallery", inCinema = zoneId === "cinema-in";
+  // In the cinema the lines stay short and below the screen; expanded, the newest one rides the bar.
+  const lines = inCinema ? visible.slice(showLog ? -4 : -2) : visible;
+  const lastLine = log.length && clock - log[log.length - 1].at < 13_000 ? log[log.length - 1] : null;
+  const ticker = reaction.text && clock - reaction.at < 6000 ? reaction.text : lastLine ? `${lastLine.mine ? info.me.name : mate}: ${lastLine.text}` : "";
   const canSitHere = inVista && hud.canSit;
   let context: React.ReactNode = null;
   if (a) {
-    if (a.kind === "enter" && a.room !== "gallery") context = <Go touch={touch} icon={a.room === "vista" ? "moon" : "door"} label={a.room === "cafe-in" ? T.cafe.enter : a.room === "home-in" ? T.home.enter : T.vista.enter} onClick={() => void enter(a.room)} />;
+    if (a.kind === "enter" && a.room !== "gallery") context = <Go touch={touch} icon={a.room === "vista" ? "moon" : a.room === "cinema-in" ? "film" : "door"} label={a.room === "cafe-in" ? T.cafe.enter : a.room === "home-in" ? T.home.enter : a.room === "cinema-in" ? T.cinema.enter : T.vista.enter} onClick={() => void enter(a.room)} />;
     else if (a.kind === "exit" && a.room !== "gallery") context = <Go touch={touch} icon="door" label={a.room === "vista" ? T.vista.exit : T.cafe.exit} onClick={() => bridge.current?.scene?.leaveRoom(a.room)} />;
     else if (a.kind === "spot") {
       if (a.id === "station-a" || a.id === "station-b") context = <CafeStation {...act} side={a.id === "station-a" ? "a" : "b"} touch={touch} />;
@@ -262,7 +309,8 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
       else if (a.id === "decor") context = <Go touch={touch} icon="gift" label={T.home.decor} onClick={() => setPanel("decor")} />;
       else if (a.id === "fire") context = <Fire {...act} touch={touch} />;
       else if (a.id === "vase") context = <Go touch={touch} icon="flower" label={T.home.vase} onClick={() => say(T.home.vaseText(act.world.flowers.n))} />;
-      else if (a.id === "cinema") context = <Go touch={touch} icon="door" label={T.cinema.door} onClick={() => say(T.cinema.closed)} />;
+      else if (a.id === "films") context = <Go touch={touch} icon="film" label={T.cinema.films} onClick={() => setPanel("films")} />;
+      else if (a.id === "popcorn") context = <Go touch={touch} icon="popcorn" label={T.cinema.popcorn} onClick={() => { emote("popcorn"); say(T.cinema.popcornSay); }} />;
       else if (a.id === "book") context = <Go touch={touch} icon="journal" label={T.library.book} onClick={() => { audio.play("page"); setPanel("book"); }} />;
     }
   }
@@ -288,13 +336,17 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
   }
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-[#14122a]">
+    <div className={`fixed inset-0 overflow-hidden bg-[#14122a] ${inCinema ? "in-cinema" : ""}`} data-expanded={expanded || undefined}>
       <div ref={host} className="absolute inset-0" />
+      {inCinema && engine && (
+        <Cinema bridge={engine.bridge} net={engine.net} mate={mate} slot={slot} covered={!!panel || menu || !!prompt} expanded={expanded} onExpand={setExpanded}
+          onFilms={() => setPanel("films")} say={say} ticker={ticker} />
+      )}
 
       {/* top bar */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-3 p-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <div className="min-w-0">
-          {zoneInfo && <div key={zone!.n} className="zone-banner panel px-3 py-1.5"><p className="pixel-font text-base leading-tight text-[#ffe0a0]">{zoneInfo.name}</p><p className="text-xs text-[#ffeedd]/85">{zoneInfo.blurb}</p></div>}
+          {zoneInfo && !expanded && !(inCinema && showing) && <div key={zone!.n} className={`zone-banner panel px-3 py-1.5 ${inCinema ? "mt-10" : ""}`}><p className="pixel-font text-base leading-tight text-[#ffe0a0]">{zoneInfo.name}</p><p className="text-xs text-[#ffeedd]/85">{zoneInfo.blurb}</p></div>}
         </div>
         <div className="pointer-events-auto relative flex shrink-0 items-center gap-1">
           <div className="chip flex min-h-9 items-center gap-2 px-2.5 text-xs font-bold" role="status">
@@ -316,11 +368,11 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
         </div>
       </div>
 
-      {toast && <div role="status" className="panel rise pointer-events-none absolute left-1/2 top-[11.5rem] z-50 w-max max-w-[88vw] -translate-x-1/2 px-4 py-2 text-center text-sm font-bold">{toast}</div>}
+      {toast && !inCinema && <div role="status" className="panel rise pointer-events-none absolute left-1/2 top-[11.5rem] z-50 w-max max-w-[88vw] -translate-x-1/2 px-4 py-2 text-center text-sm font-bold">{toast}</div>}
 
       {/* consent prompt */}
       {prompt && (
-        <div className="absolute inset-x-0 top-[24%] z-40 grid place-items-center">
+        <div className={`absolute inset-x-0 z-40 grid place-items-center ${inCinema ? "bottom-3" : "top-[24%]"}`}>
           <div role="alertdialog" aria-label={T.ask[prompt.kind](mate, mateRole)} className="panel popin w-[min(90vw,20rem)] p-4 text-center">
             <div className="bob mx-auto w-fit"><Icon name={COUPLE.find(([k]) => k === prompt.kind)![1]} size={48} /></div>
             <p className="pixel-font mt-2 text-xl">{T.ask[prompt.kind](mate, mateRole)}</p>
@@ -331,15 +383,17 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
       )}
 
       {/* bottom: context, joystick, actions, chat */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-1.5 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        <div className="flex justify-center sm:absolute sm:inset-x-0 sm:bottom-[4.1rem] lg:bottom-3">{context}</div>
-        {visible.length > 0 && (
-          <div className="w-[min(78vw,21rem)] space-y-1" aria-live="polite">
-            {visible.map((m) => <p key={m.id} className="chip w-fit max-w-full break-words px-2.5 py-1 text-sm"><b className={m.mine ? "text-[#ffb0cf]" : "text-[#ffe0a0]"}>{m.mine ? info.me.name : mate}</b> {m.text}</p>)}
+      <div className="hud-bottom pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-1.5 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <div className={inCinema ? "hud-context flex justify-center" : "flex justify-center sm:absolute sm:inset-x-0 sm:bottom-[4.1rem] lg:bottom-3"}>{context}</div>
+        {inCinema && toast && <div role="status" className="hud-toast chip rise mx-auto max-w-[88vw] px-3 py-1 text-center text-sm font-bold">{toast}</div>}
+        {lines.length > 0 && !expanded && (
+          <div className="hud-log w-[min(78vw,21rem)] space-y-1" aria-live="polite">
+            {lines.map((m) => <p key={m.id} className="chip w-fit max-w-full break-words px-2.5 py-1 text-sm"><b className={m.mine ? "text-[#ffb0cf]" : "text-[#ffe0a0]"}>{m.mine ? info.me.name : mate}</b> {m.text}</p>)}
           </div>
         )}
-        <div className="flex items-end justify-between gap-2">
-          <div className="pointer-events-auto">{touch && <Joystick onMove={(x, y) => bridge.current && (bridge.current.joystick = { x, y })} />}</div>
+        {inCinema && <div ref={setSlot} className="cine-slot flex justify-center" />}
+        <div className="hud-row flex items-end justify-between gap-2">
+          <div className="hud-joystick pointer-events-auto">{touch && <Joystick onMove={(x, y) => bridge.current && (bridge.current.joystick = { x, y })} />}</div>
           <div className="pointer-events-auto relative z-10 flex flex-col items-end gap-1">
             {emotes && <div className="chip rise flex p-1">{EMOTES.map((k) => <button key={k} aria-label={T.emotes[k]} title={T.emotes[k]} className="grid h-11 w-11 place-items-center hover:bg-[#4a3d80]" onClick={() => emote(k)}><Icon name={k} size={24} /></button>)}</div>}
             {hud.linked ? <button className="btn btn-gold" onClick={() => bridge.current?.scene?.release()}><Icon name="release" />{T.actions.release}</button>
@@ -350,20 +404,21 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
             </div>
           </div>
         </div>
-        {ideas && <div className="pointer-events-auto flex max-w-md flex-wrap">{T.chat.quick[role].map((q) => <button key={q} type="button" className="btn btn-sm" onClick={() => { setText(q); setIdeas(false); chatInput.current?.focus(); }}>{q}</button>)}</div>}
-        <form onSubmit={send} className="pointer-events-auto flex w-full max-w-[22rem] items-center">
+        {ideas && <div className="hud-ideas pointer-events-auto flex max-w-md flex-wrap">{T.chat.quick[role].map((q) => <button key={q} type="button" className="btn btn-sm" onClick={() => { setText(q); setIdeas(false); chatInput.current?.focus(); }}>{q}</button>)}</div>}
+        <form onSubmit={send} className="hud-chat pointer-events-auto flex w-full max-w-[22rem] items-center">
           <button type="button" className={`btn btn-icon ${ideas ? "btn-on" : ""}`} aria-label={T.chat.ideas} aria-expanded={ideas} onClick={() => setIdeas((v) => !v)}><Icon name="idea" size={20} /></button>
           <input ref={chatInput} className="input min-w-0 !py-2.5" placeholder={touch ? T.chat.phTouch : T.chat.ph} value={text} maxLength={240} onChange={(e) => setText(e.target.value)} />
           <button className="btn btn-icon" aria-label={T.chat.send}><Icon name="send" size={20} /></button>
         </form>
       </div>
 
-      <Midnight role={role} names={names} zone={zoneId} bridge={bridge} source={midnight} />
+      <Midnight role={role} names={names} zone={zoneId} bridge={bridge} source={midnight} quiet={inCinema && showing} onSoon={inCinema ? say : undefined} />
       {panel === "journal" && <Journal onClose={() => setPanel(null)} />}
       {panel === "surprise" && <Surprise mate={mate} onClose={() => setPanel(null)} />}
       {panel === "deck" && <Deck {...act} onClose={() => setPanel(null)} />}
       {panel === "decor" && <Decor {...act} onClose={() => setPanel(null)} />}
       {panel === "book" && <Book world={world} onClose={() => setPanel(null)} />}
+      {panel === "films" && engine && <FilmPicker bridge={engine.bridge} net={engine.net} names={names} say={say} onClose={() => setPanel(null)} />}
       {panel && FRAMES.includes(panel) && <FrameCard id={panel as FrameId} onClose={() => setPanel(null)} />}
     </div>
   );

@@ -14,7 +14,7 @@ type Sample = MidnightState & { receivedAt: number };
  * Countdown, lanterns and finale. Samples of the server clock arrive with the normal sync,
  * so there is no separate polling until the last seconds, when confirmation must be prompt.
  */
-export default function Midnight({ role, names, zone, bridge, source }: { role: Role; names: Record<Role, string>; zone: string; bridge: React.RefObject<GameBridge | null>; source: React.RefObject<((m: MidnightState) => void) | null> }) {
+export default function Midnight({ role, names, zone, bridge, source, quiet, onSoon }: { role: Role; names: Record<Role, string>; zone: string; bridge: React.RefObject<GameBridge | null>; source: React.RefObject<((m: MidnightState) => void) | null>; quiet?: boolean; onSoon?: (t: string) => void }) {
   const [sample, setSample] = useState<Sample | null>(null);
   const [mono, setMono] = useState(0);
   const [error, setError] = useState("");
@@ -82,6 +82,15 @@ export default function Midnight({ role, names, zone, bridge, source }: { role: 
     return () => { live = false; };
   }, [showing]);
 
+  // Watching a film must never make anyone miss midnight: one gentle nudge in the last ten minutes.
+  const soon = at !== null && !confirmed && left > 0 && left <= 600_000;
+  const reminded = useRef<number | null>(null);
+  useEffect(() => {
+    if (!soon || !onSoon || reminded.current === at) return;
+    reminded.current = at;
+    onSoon(T.cinema.midnightSoon);
+  }, [soon, at, onSoon]);
+
   async function action(action: "light" | "start") {
     setBusy(true); setError("");
     try {
@@ -99,7 +108,8 @@ export default function Midnight({ role, names, zone, bridge, source }: { role: 
 
   const seconds = at === null ? 0 : remainingSeconds(at, now), lit = sample.lit;
   // Details open by themselves where they matter; anywhere else the clock stays a small pill.
-  const useful = at === null || (!confirmed && (zone === "hill" || (zone === "arrival" && !lit[role]) || seconds < 600));
+  // While a film is on, it never opens over the screen.
+  const useful = !quiet && (at === null || (!confirmed && (zone === "hill" || (zone === "arrival" && !lit[role]) || seconds < 600)));
   const expanded = open ?? useful;
   const start = replayAt;
   const elapsedNow = () => (start !== null ? performance.now() - start : at === null ? 0 : estimatedNow(sample, performance.now()) - at);

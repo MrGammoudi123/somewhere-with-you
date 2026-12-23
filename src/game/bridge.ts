@@ -1,9 +1,12 @@
 import type { Appearance } from "@/db/schema";
 import { emptyWorld, viewFor, type Role, type WorldView } from "@/lib/activities";
 import type { MidnightState } from "@/lib/midnight";
+import { CinemaLink } from "./cinema-link";
 import type { Action, RoomId } from "./rooms";
 
 export type Dir = "up" | "down" | "left" | "right";
+
+export const EMOJI: Record<string, string> = { wave: "👋", heart: "❤️", laugh: "😂", flower: "🌸", sparkle: "✨", sleepy: "💤", popcorn: "🍿" };
 
 export type LocalState = {
   x: number;
@@ -58,6 +61,9 @@ export class GameBridge {
   uiOpen = false;
   finaleOpen = false;
   hud: HudState = { action: null, near: false, sitting: false, bothSitting: false, linked: false, canSit: false, star: 0 };
+
+  /** Midnight Cinema: the shared screen, and what the scene knows about it. */
+  readonly cinema = new CinemaLink();
 
   world: WorldView;
   worldRev = 0;

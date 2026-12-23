@@ -87,6 +87,38 @@ canvas { image-rendering: pixelated; image-rendering: crisp-edges; image-renderi
 .pips i.on { background: var(--gold); box-shadow: inset 0 2px 0 0 #fff0c4; }
 }
 
+/* --- cinema --- */
+/* The countdown moves out of the screen's way, top left. */
+.in-cinema .midnight-hud { left: 0.5rem; translate: none; top: max(0.5rem, env(safe-area-inset-top)); }
+.cine-screen { box-shadow: 0 0 22px rgba(150, 180, 255, 0.22); }
+.cine-screen[data-expanded="true"] { box-shadow: 0 0 0 3px #d9a24c, 0 0 0 100vmax rgba(8, 4, 16, 0.86); }
+.cine-screen iframe { display: block; border: 0; width: 100%; height: 100%; }
+.cine-seek, .cine-volume { appearance: none; height: 1.75rem; background: transparent; cursor: pointer; }
+.cine-seek:disabled { opacity: 0.5; cursor: default; }
+.cine-seek::-webkit-slider-runnable-track, .cine-volume::-webkit-slider-runnable-track { height: 8px; background: #18122f; box-shadow: inset 0 0 0 1px #6f5aa6; }
+.cine-seek::-webkit-slider-thumb, .cine-volume::-webkit-slider-thumb { appearance: none; width: 12px; height: 18px; margin-top: -5px; background: var(--gold); box-shadow: 0 0 0 2px var(--ink), inset 0 2px 0 0 #fff0c4; }
+.cine-seek::-moz-range-track, .cine-volume::-moz-range-track { height: 8px; background: #18122f; box-shadow: inset 0 0 0 1px #6f5aa6; }
+.cine-seek::-moz-range-thumb, .cine-volume::-moz-range-thumb { width: 12px; height: 18px; border: 0; border-radius: 0; background: var(--gold); box-shadow: 0 0 0 2px var(--ink); }
+.cine-seek:focus-visible, .cine-volume:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+/* Landscape screens: chat, cinema controls and actions share the bottom row, so the seats stay in
+   view. Upright phones and tablets have the height to stack them. */
+@media (min-width: 640px) and (orientation: landscape) {
+  .in-cinema .hud-bottom { display: grid; grid-template-columns: minmax(0, clamp(10.5rem, 24vw, 17rem)) minmax(0, 1fr) auto; grid-template-rows: 1fr repeat(4, auto); align-items: end; column-gap: 0.5rem; }
+  /* door, film cabinet and popcorn prompts wait at the side, never over the love sofa */
+  .in-cinema .hud-context { position: absolute; bottom: 100%; right: 0.5rem; margin-bottom: 0.25rem; }
+  .in-cinema .hud-toast { grid-area: 2 / 1; }
+  .in-cinema .hud-log { grid-area: 3 / 1; width: auto; }
+  .in-cinema .hud-ideas { grid-area: 4 / 1; }
+  .in-cinema .hud-chat { grid-area: 5 / 1; }
+  .in-cinema .cine-slot { grid-area: 1 / 2 / 6 / 3; }
+  .in-cinema .hud-row { grid-area: 1 / 3 / 6 / 4; }
+}
+/* A phone on its side: the film needs the height, so seated viewers lose the joystick. */
+@media (max-height: 520px) {
+  [data-expanded] .hud-joystick { display: none; }
+  [data-expanded] .hud-row { justify-content: flex-end; }
+}
+
 /* --- motion --- */
 @keyframes zonein { 0% { opacity: 0; transform: translateY(-8px); } 10%, 82% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-4px); } }
 .zone-banner { animation: zonein 4.2s steps(14) both; }

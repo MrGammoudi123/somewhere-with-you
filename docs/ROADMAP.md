@@ -8,13 +8,15 @@ Legend: ✅ done & evidenced · 🟡 partly done · ⬜ not started · ❌ cut
 
 **Built:** everything from M001–M007.1 plus **M007.2**: English system UI and Tunisian Arabizi narrative, redrawn pixel art and lighting, café, shared garden, furnished home, starry pier, walking hand in hand, dancing, flower gifts, and an in-game editor for the private letter, photos and captions. No database migration. See [how to play, run and integrate](M007_2_PERSONAL_WORLD.md), [observed results](M007_2_TEST_RESULTS.md) and the [changelog](../CHANGELOG.md).
 
+**M007.3:** Multiplayer cinema selected by owner on Dec 23; local production tests passed. See [cinema guide](M007_3_MIDNIGHT_CINEMA.md) and [observed results](M007_3_TEST_RESULTS.md).
+
 **Next, in order:**
 1. **Read the Arabizi in the game** and adjust `src/i18n/tn.ts` where it does not sound like you two.
 2. **Real devices:** two phones/computers on two networks (release checklist 1, 2, 7, 8). Listen to the music once.
 3. **Add the private letter and photos** from the host menu.
 4. **Full 60-second rehearsal** on a disposable database, then freeze changes until after New Year.
 
-This repository hosts the source; M007.2 was not pushed or deployed by its author.
+M007.2 is merged and was verified on the live Netlify site. M007.3 is the next release; verify the Netlify production deploy after merge.
 
 ## Priority tiers
 - **P0 (must ship):** invitation access, two players moving together, bridge meeting, plaza, Midnight Hill finale w/ countdown + fireworks + personal message + replay, persistence, mobile+desktop controls, hug/hold hands/sit/wave, chat.
@@ -61,7 +63,7 @@ This repository hosts the source; M007.2 was not pushed or deployed by its autho
 - [x] Secret Garden: shared tree that grows by real Tunis dates (M007.2)
 - [ ] Hidden letters + scheduled unlock (needs her/him private content file)
 - [x] Home interior + persistent decoration (M007.2)
-- [ ] Synced cinema (video URL + playback clock)
+- [x] Synced cinema (video URL + server playback clock; M007.3 local tests)
 - [ ] One co-op mini game (memory match)
 
 ### M007 — Midnight experience (Dec 28) 🟡 **← private review pending**
@@ -82,12 +84,17 @@ This repository hosts the source; M007.2 was not pushed or deployed by its autho
 - [ ] Owner approval of photos, captions and final midnight message; physical devices and live Arena QA
 - [Local Windows rehearsal](M007_1_MEMORY_GALLERY.md) · [Observed test results](M007_1_TEST_RESULTS.md)
 
-### M007.2 — Personal world & creative experience 🟡 **← owner review pending**
+### M007.2 — Personal world & creative experience 🟡 **← owner review approved; physical-device QA remains**
 - [x] Arabizi strings centralized and tested; art, light, sound and finale upgraded
 - [x] Café, garden, home, pier, couple interactions, private-content editor
 - [x] Adaptive sync: 22 requests per 10 s for both idle clients (one idle client alone used 58)
 - [ ] Native-speaker read-through, physical devices, audio check, live Netlify verification
-- Cut for now: cinema interior and a mini-game
+- Cinema interior implemented in M007.3; mini-game remains optional.
+
+### M007.3 — Our Midnight Cinema 🟡
+- [x] Pixel-art theater, seating, synchronized playback, in-game film picker and generated test reel
+- [x] Production build and isolated two-browser tests against disposable PostgreSQL
+- [ ] Verify external YouTube playback on real devices and complete the New Year rehearsal
 
 ### M008 — QA (Dec 29) ⬜  · M009 — Release candidate (Dec 30) ⬜  · M010 — Launch (Dec 31) ⬜
 See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
@@ -100,4 +107,4 @@ See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 **Never cut:** the bridge meeting, Midnight Hill, replay, persistence.
 
 ## Operating budget decision
-**$0/month.** No provider has been selected or validated. The paid tier previously suggested in ADR-003 is not approved; do not start a paid service.
+**$0/month.** Netlify Free is the current hosting target. Avoid unnecessary production deploys; monitor the team credit allowance. The paid tier previously suggested in ADR-003 is not approved; do not start a paid service.

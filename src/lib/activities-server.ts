@@ -2,16 +2,21 @@ import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { worldState } from "@/db/schema";
 import { KEYS, WORLD_KEYS } from "./activities";
+import { CINEMA_KEY } from "./cinema";
 import { LANTERN_KEYS } from "./midnight-server";
 
-export const SYNC_KEYS = [...WORLD_KEYS.map((k) => KEYS[k]), LANTERN_KEYS.host, LANTERN_KEYS.guest];
+export const SYNC_KEYS = [...WORLD_KEYS.map((k) => KEYS[k]), LANTERN_KEYS.host, LANTERN_KEYS.guest, CINEMA_KEY];
 export type StateRow = { key: string; value: unknown; updatedAt: Date };
 
 /** The handful of small rows both clients follow. Private photos and letters are never part of it. */
 export const syncRows = (): Promise<StateRow[]> => db.select().from(worldState).where(inArray(worldState.key, SYNC_KEYS));
 
-/** Changes whenever any row is added or updated, so an unchanged world costs no bandwidth. */
-export const revision = (rows: StateRow[]) => rows.reduce((n, r) => n + r.updatedAt.getTime(), rows.length);
+/** Changes whenever any row is added or updated, so an unchanged world costs no bandwidth.
+ *  The cinema row has its own revision and is left out. */
+export const revision = (rows: StateRow[]) => {
+  const shared = rows.filter((r) => r.key !== CINEMA_KEY);
+  return shared.reduce((n, r) => n + r.updatedAt.getTime(), shared.length);
+};
 
 /** At most one write per minute, no matter how many requests or tabs race for it. */
 export async function countSharedMinute(rows: StateRow[], now: Date) {

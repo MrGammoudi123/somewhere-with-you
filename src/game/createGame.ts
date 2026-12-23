@@ -2,19 +2,19 @@ import Phaser from "phaser";
 import { gardenFlowers, MAX_FLOWERS, TASK_STEPS, treeStage, tunisDay, type WorldView } from "@/lib/activities";
 import { audio, type Ambience } from "./audio";
 import { Avatar } from "./avatar";
-import type { CoupleKind, Dir, GameBridge, HudState } from "./bridge";
+import { EMOJI, type CoupleKind, type Dir, type GameBridge, type HudState } from "./bridge";
 import { FRAME_H, makeCharacterSheet } from "./character";
+import { CinemaStage } from "./cinema-stage";
 import { danceAt, DANCE_MS, FLOWER_MS, HUG_MS, linkTarget, shootingStar } from "./couple";
 import { HEART, HORIZON, makeInteriors, ROOM_LIGHT, VISTA_EXTRA, type Light } from "./interiors";
 import { LightMap } from "./light";
 import { hash2, MAP_H, MAP_W, TILE, zoneAt } from "./map";
 import { addTexture, canvas, dither, R } from "./pixels";
 import { FACADE_H, makeFacades, makeProps, VARIANTS } from "./props";
-import { actionAt, blocked, islandMap, nearestFree, roomAt, ROOMS, roomSpawn, seatNear, TREE_PLOT, type Point, type Room, type RoomId, type Seat } from "./rooms";
+import { actionAt, blocked, CINEMA_SCREEN, islandMap, LOVE_SEATS, nearestFree, pathToSeat, roomAt, ROOMS, roomSpawn, seatNear, TREE_PLOT, type Point, type Room, type RoomId, type Seat } from "./rooms";
 import { CASTLE_TRAIL, makeGround, TRAIL, WATER_FRAMES } from "./terrain";
 
 const SPEED = 62; // native px / second
-const EMOJI: Record<string, string> = { wave: "👋", heart: "❤️", laugh: "😂", flower: "🌸", sparkle: "✨", sleepy: "💤" };
 type RGB = [number, number, number];
 
 /** [hour, rgb] keyframes for the ambient light. Nights stay blue and readable, never black. */
@@ -82,6 +82,11 @@ class WorldScene extends Phaser.Scene {
   private dance: { start: number; ax: number; ay: number; lead: boolean } | null = null;
   private hands!: Phaser.GameObjects.Image;
   private workUntil = 0;
+  // cinema
+  private stage!: CinemaStage;
+  private marquee: Phaser.GameObjects.Image[] = [];
+  private walk: { pts: Point[]; seat: Seat } | null = null;
+  private centred = false;
 
   constructor() {
     super("world");
@@ -119,6 +124,8 @@ class WorldScene extends Phaser.Scene {
         case "building":
           put(`bld-${o.variant}`, 0, by - 4);
           this.lamps.push({ x: cx - o.w * 5, y: by - 26, r: 46, c: "warm", a: 0.75 }, { x: cx + o.w * 5, y: by - 26, r: 46, c: "warm", a: 0.75 }, { x: cx, y: by - FACADE_H[o.variant ?? "home"] * 0.62, r: 40, c: "warm", a: 0.5 });
+          // The marquee chases while a film is showing inside.
+          if (o.variant === "cinema") for (let i = 0; i < 22; i += 2) for (const ly of [5, 33]) this.marquee.push(isle(this.add.image(cx - 42 + i * 4, by - FACADE_H.cinema + ly, "dot").setDepth(9001).setBlendMode(Phaser.BlendModes.ADD).setVisible(false)));
           break;
         case "lamp":
           put("lamp");
@@ -168,6 +175,7 @@ class WorldScene extends Phaser.Scene {
     // --- rooms
     makeInteriors(this);
     for (const r of Object.values(ROOMS)) this.roomArt.push({ id: r.id, o: this.add.image(r.x, r.y, `room-${r.id}`).setOrigin(0).setDepth(-8) });
+    this.stage = new CinemaStage(this);
     const cafe = ROOMS["cafe-in"], home = ROOMS["home-in"], vista = ROOMS.vista;
     this.wip = this.add.image(cafe.x + 164, 75, "wip-pizza-0").setOrigin(0.5, 1).setDepth(75).setVisible(false);
     this.served = this.add.image(cafe.x + 84, 148, "served-pizza").setOrigin(0.5, 1).setDepth(150).setVisible(false);
@@ -229,6 +237,10 @@ class WorldScene extends Phaser.Scene {
       leaveRoom: (id) => { const d = nearestFree(ROOMS[id].door); audio.play("door"); this.teleport(d.x, d.y, id === "vista" ? "up" : "down"); },
     };
     this.applyWorld(b.world, true);
+    // Back from a refresh: straight into the same seat.
+    const seat = this.room?.id === "cinema-in" ? this.room.seats.find((s) => s.id === b.cinema.resume) : undefined;
+    if (seat) this.sitOn(seat);
+    this.events.on("render", this.publishScreen, this);
   }
   private boat?: Phaser.GameObjects.Image;
 
@@ -249,12 +261,20 @@ class WorldScene extends Phaser.Scene {
     if (r) { for (const m of [...this.butterflies]) m.s.setVisible(false); } else { this.seen = undefined; }
     const wide = Math.max(2, Math.min(4, Math.floor(Math.min(w / 300, h / 190))));
     cam.stopFollow();
+    this.centred = false;
     if (!r) {
       cam.setBackgroundColor("#14122a").setZoom(wide).setBounds(0, 0, MAP_W * TILE, MAP_H * TILE);
     } else if (r.id === "vista") {
       // Always fill the width: this scene is a picture, never a box with borders.
       const z = Math.max(2, Math.ceil(w / r.w)), low = Math.min(VISTA_EXTRA, (w > 700 ? 62 : 214) / z);
       cam.setBackgroundColor("#0a0d2a").setZoom(z).setBounds(r.x, r.y + Math.min(0, r.h + low - h / z), r.w, Math.max(r.h + low, h / z));
+    } else if (r.id === "cinema-in") {
+      // The film comes first: the screen sits just under the top bar, the seats below it.
+      const z = Math.max(2, Math.min(6, Math.floor(Math.min(w / r.w, (h - 130) / 172))));
+      const top = CINEMA_SCREEN.y * z;
+      const offset = h < 520 ? 40 - top : w < 700 ? 64 - top : Math.max(48 - top, Math.min(Math.max(0, (h - r.h * z) / 2), h - 150 - 196 * z));
+      const view = w / z, [bx, bw] = r.w + 12 <= view ? [r.x + r.w / 2 - view / 2, view] : [r.x - 6, r.w + 12];
+      cam.setBackgroundColor("#120d20").setZoom(z).setBounds(bx, r.y - offset / z, bw, h / z);
     } else {
       // Whole room when it fits; otherwise follow the player inside it. Controls get their own margin.
       const z = Math.max(2, Math.min(4, Math.floor(Math.min((w - 16) / r.w, (h - 84) / r.h)))), touch = w < 700;
@@ -285,7 +305,7 @@ class WorldScene extends Phaser.Scene {
   private teleport(x: number, y: number, dir: Dir) {
     this.tweens.killTweensOf(this.me);
     this.unlink();
-    this.dance = null; this.seat = null; this.pose = "none";
+    this.dance = null; this.seat = null; this.pose = "none"; this.walk = null;
     this.me.ox = this.me.oy = 0;
     this.me.x = x; this.me.y = y; this.dir = dir;
     const before = this.room;
@@ -359,9 +379,11 @@ class WorldScene extends Phaser.Scene {
     const av = mine ? this.me : this.partner;
     if (!av || !av.sprite.visible) return;
     if (e === "wave") av.waveUntil = this.time.now + 1900;
-    const t = this.add.text(av.x, av.y - FRAME_H - 12, EMOJI[e] ?? "✨", { fontSize: "11px" }).setOrigin(0.5, 1).setDepth(9700).setResolution(4).setScale(0.3);
+    if (e === "popcorn" && this.room?.id === "cinema-in") this.stage.popcorn(mine ? "me" : "mate", () => ({ x: av.x, y: av.y, depth: av.sprite.depth, visible: av.sprite.visible }));
+    this.b.cinema.onReaction(mine, e);
+    const t = this.add.text(av.x + av.side * 13, av.y - (av.side ? 14 : FRAME_H + 12), EMOJI[e] ?? "✨", { fontSize: "11px" }).setOrigin(0.5, 1).setDepth(9700).setResolution(4).setScale(0.3);
     this.tweens.add({ targets: t, scale: 1, duration: 200, ease: "Back.easeOut" });
-    this.tweens.add({ targets: t, y: t.y - 15, alpha: 0, delay: 700, duration: 1500, ease: "Sine.easeIn", onUpdate: () => (t.x = av.x), onComplete: () => t.destroy() });
+    this.tweens.add({ targets: t, y: t.y - (av.side ? 6 : 15), alpha: 0, delay: 700, duration: 1500, ease: "Sine.easeIn", onUpdate: () => (t.x = av.x + av.side * 13), onComplete: () => t.destroy() });
     if (e === "heart") this.burst(av.x, av.y - 18, "heart", 6);
     if (e === "sparkle") this.burst(av.x, av.y - 18, "sparkle", 6);
     if (e === "flower") this.burst(av.x, av.y - 18, "petal", 7);
@@ -387,6 +409,7 @@ class WorldScene extends Phaser.Scene {
       return "stood";
     }
     if (this.pose !== "none") return "busy";
+    if (this.room?.id === "cinema-in") return this.takeSeat();
     const p = this.b.partner;
     this.seat = seatNear({ x, y }, p?.online && p.pose === "sit" ? p : null);
     if (this.seat) { this.me.x = this.seat.x; this.me.y = this.seat.y; this.me.glideFrom(x, y); this.dir = this.seat.dir; }
@@ -395,6 +418,68 @@ class WorldScene extends Phaser.Scene {
     audio.play("sit");
     this.b.wake();
     return "sat";
+  }
+
+  private sitOn(seat: Seat) {
+    const { x, y } = this.me;
+    this.seat = seat; this.me.x = seat.x; this.me.y = seat.y; this.me.glideFrom(x, y); this.dir = seat.dir;
+    this.pose = "sit";
+    audio.play("sit");
+    this.b.wake();
+  }
+  /** In the cinema, Sit means "go to your seat": beside them on the love sofa when possible. */
+  private takeSeat(): "sat" | "busy" {
+    if (this.walk) return "sat";
+    const p = this.b.partner, mate = p?.online && p.pose === "sit" && roomAt(p) === this.room ? p : null;
+    const free = (s: Seat) => !mate || Math.hypot(s.x - mate.x, s.y - mate.y) > 6;
+    const seats = ROOMS["cinema-in"].seats, love = seats.filter((s) => s.id.startsWith("m-love"));
+    const mine = love.find((s) => s.id === LOVE_SEATS[this.b.me.role])!;
+    // Standing right behind a particular seat means that one; otherwise your side of the sofa.
+    const seat = seatNear(this.me, mate, 15) ?? [mine, ...love].find(free) ?? seatNear(this.me, mate, Infinity);
+    if (!seat) return "busy";
+    const path = pathToSeat(this.me, seat);
+    const end = path?.[path.length - 1];
+    if (path && end && Math.hypot(end.x - this.me.x, end.y - this.me.y) > 2) { this.walk = { pts: path, seat }; this.b.wake(); }
+    else this.sitOn(seat);
+    return "sat";
+  }
+  /** The walk to the seat, at strolling pace, so the other screen sees it too. */
+  private stroll(delta: number) {
+    const walk = this.walk!;
+    let step = (SPEED * 1.2 * Math.min(delta, 250)) / 1000;
+    while (step > 0 && walk.pts.length) {
+      const to = walk.pts[0], dx = to.x - this.me.x, dy = to.y - this.me.y, d = Math.hypot(dx, dy);
+      if (d <= step) { this.me.x = to.x; this.me.y = to.y; step -= d; walk.pts.shift(); continue; }
+      this.me.x += (dx / d) * step; this.me.y += (dy / d) * step; step = 0;
+      this.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : dy > 0 ? "down" : "up";
+    }
+    this.moving = true;
+    this.footsteps(delta);
+    if (!walk.pts.length) { this.walk = null; this.moving = false; this.sitOn(walk.seat); }
+  }
+  /** Once seated, a narrow screen settles on the film instead of following the player. */
+  private cinemaCamera() {
+    if (this.room?.id !== "cinema-in") return;
+    const cam = this.cameras.main, r = this.room, want = this.pose === "sit" && cam.width / cam.zoom < r.w + 12;
+    if (want !== this.centred) {
+      this.centred = want;
+      const x = cam.scrollX;
+      if (want) cam.stopFollow(); else { cam.startFollow(this.me.sprite, true, 0.12, 0.12, 0, 10); cam.scrollX = x; }
+    }
+    if (want) cam.scrollX += (r.x + CINEMA_SCREEN.x + CINEMA_SCREEN.w / 2 - cam.width / 2 - cam.scrollX) * 0.1;
+  }
+  /** Where the in-world screen is on the page, so the video can be laid exactly over it. */
+  private publishScreen() {
+    const link = this.b.cinema;
+    let rect = null;
+    if (this.room?.id === "cinema-in") {
+      const cam = this.cameras.main, v = cam.worldView, r = this.room;
+      rect = { x: (r.x + CINEMA_SCREEN.x - v.x) * cam.zoom, y: (r.y + CINEMA_SCREEN.y - v.y) * cam.zoom, w: CINEMA_SCREEN.w * cam.zoom, h: CINEMA_SCREEN.h * cam.zoom };
+    }
+    const old = link.rect;
+    if (!rect ? !old : old && Math.abs(old.x - rect.x) < 0.5 && Math.abs(old.y - rect.y) < 0.5 && old.w === rect.w && old.h === rect.h) return;
+    link.rect = rect;
+    link.onFrame();
   }
 
   private unlink() {
@@ -482,7 +567,9 @@ class WorldScene extends Phaser.Scene {
     const wasMoving = this.moving;
     this.moving = false;
     const free = this.pose === "none" || this.pose === "link-a";
-    if (free && wantsMove) {
+    if (this.walk && (wantsMove || this.pose !== "none")) this.walk = null;
+    if (this.walk) this.stroll(delta);
+    else if (free && wantsMove) {
       const len = Math.hypot(ix, iy) || 1, mag = Math.min(1, len), x0 = this.me.x, y0 = this.me.y;
       // Small fixed steps: a slow phone walks exactly as fast as a fast one, and never through a wall.
       for (let left = Math.min(delta, 250) / 1000; left > 0; left -= 0.03) {
@@ -494,6 +581,23 @@ class WorldScene extends Phaser.Scene {
       this.dir = Math.abs(ix) > Math.abs(iy) ? (ix > 0 ? "right" : "left") : iy > 0 ? "down" : "up";
       this.footsteps(delta);
     }
+
+    // --- cinema: who is here, who sits, and where words may appear
+    const link = b.cinema, here = this.room?.id === "cinema-in", showing = !!link.view?.show;
+    link.inside = here;
+    link.mateInside = !!p?.online && roomAt(p)?.id === "cinema-in";
+    link.mateSeated = link.mateInside && p!.pose === "sit";
+    link.seated = here && this.pose === "sit";
+    const wide = this.cameras.main.width / this.cameras.main.zoom >= 300;
+    const talk = (a: Avatar, seated: boolean) => {
+      const watching = here && showing && seated;
+      a.side = watching ? (a.x < ROOMS["cinema-in"].x + 160 ? -1 : 1) : 0;
+      a.hush = watching && !wide;
+      a.ceiling = CINEMA_SCREEN.y + CINEMA_SCREEN.h + 2;
+    };
+    talk(this.me, this.pose === "sit");
+    if (this.partner) talk(this.partner, sameRoom && p!.pose === "sit");
+    audio.duck(here && showing);
 
     // --- partner
     const step = this.dance ? b.serverNow() - this.dance.start : 0;
@@ -530,7 +634,7 @@ class WorldScene extends Phaser.Scene {
         }
         frame = av.frameFor(p.pose.startsWith("link") ? "none" : p.pose, dir, p.moving || (d > 1.4 && !p.pose.includes("-") && p.pose !== "sit"), time);
       }
-      av.render(frame, p.pose, dir, time, dt, !p.pose.includes("-") || p.pose.startsWith("link"));
+      av.render(frame, p.pose, dir, time, dt, (!p.pose.includes("-") || p.pose.startsWith("link")) && !(here && showing && p.pose === "sit"));
       this.tint(av);
       if (p.emoteAt > this.lastEmoteAt && p.emote) { this.lastEmoteAt = p.emoteAt; this.showEmote(false, p.emote); }
     } else this.partner?.setShown(false);
@@ -548,7 +652,7 @@ class WorldScene extends Phaser.Scene {
       if (this.moving) this.footsteps(delta);
     }
     const gap = this.partner?.sprite.visible ? Math.hypot(this.partner.x - this.me.x, this.partner.y - this.me.y) : 999;
-    this.me.render(frame, this.pose, this.dir, time, dt, gap > 44 && gap < 900);
+    this.me.render(frame, this.pose, this.dir, time, dt, gap > 44 && gap < 900 && !(showing && link.seated));
     this.tint(this.me);
     const held = !!this.link && !!this.partner?.sprite.visible && p?.pose.startsWith("link") === true;
     this.hands.setVisible(held);
@@ -571,6 +675,7 @@ class WorldScene extends Phaser.Scene {
     b.hud = { action: actionAt(this.me), near: sameRoom && gap <= 56, sitting: this.pose === "sit", bothSitting, linked: !!this.link, canSit: this.pose === "none" && !!seatNear(this.me, p?.online && p.pose === "sit" ? p : null, 40), star: star?.recent ? star.id : 0 } satisfies HudState;
 
     this.environment(time, delta, dt, bothSitting, star);
+    this.cinemaCamera();
   }
 
   private followOffset(leader: Point, dir: Dir, dt: number) {
@@ -624,7 +729,10 @@ class WorldScene extends Phaser.Scene {
       if (treeStage(g) >= 5) extra.push({ x: TREE_PLOT.x, y: TREE_PLOT.y - 40, r: 64, c: "warm", a: 0.7 });
       this.lightmap.draw(view, ambient, night, [...this.lamps, ...extra, ...avatars], time);
     } else if (room.id === "vista") this.lightmap.hide();
-    else {
+    else if (room.id === "cinema-in") {
+      const c = b.cinema, fx = this.stage.update(time, delta, c.view, c.now(() => b.serverNow()), c.names, c.ended);
+      this.lightmap.draw(view, fx.ambient, 1, [...fx.lights, ...avatars], time);
+    } else {
       const l = ROOM_LIGHT[room.id], hx = ROOMS["home-in"].x, h = b.world.home;
       const extra: Light[] = room.id !== "home-in" ? [] : [
         ...(h.fire ? [{ x: hx + 144, y: 66, r: 104, c: "fire" as const, a: 0.95, flicker: 1.2 }] : []),
@@ -637,6 +745,7 @@ class WorldScene extends Phaser.Scene {
     if (room) return;
 
     for (const h of this.halos) h.setAlpha(night * 0.55);
+    this.marquee.forEach((s, i) => s.setVisible(!!b.cinema.view?.show && (Math.floor(time / 240) + (i >> 1)) % 2 === 0).setTint(i % 4 < 2 ? 0xfff6cf : 0xffb84f));
     for (const f of this.fireflies) {
       f.p += dt;
       f.s.setPosition(Math.round(f.ox + Math.sin(f.p * 0.7) * 13), Math.round(f.oy + Math.cos(f.p * 0.9) * 8)).setAlpha(night * Math.max(0, Math.sin(f.p * 1.5)) * 0.95);

@@ -13,6 +13,14 @@ export class Avatar {
   private bubbleTimer?: Phaser.Time.TimerEvent;
   waveUntil = 0;
   dir: Dir = "down";
+  /**
+   * During a film, speak sideways (-1 left, 1 right) and never above `ceiling`, so nothing covers
+   * it. `hush` hides the bubble on narrow screens, where the chat line under the seats says it.
+   */
+  side: -1 | 0 | 1 = 0;
+  ceiling = 0;
+  hush = false;
+  private bubbleSize = { w: 0, h: 0 };
   /** Visual-only offset, eased back to zero: sitting and standing glide without lying about the position. */
   ox = 0;
   oy = 0;
@@ -54,7 +62,9 @@ export class Avatar {
     this.shadow.setPosition(x, y - 1).setDepth(depth - 1).setVisible(this.sprite.visible && !sit);
     const top = y - FRAME_H + (sit ? 2 : 0);
     this.label.setPosition(x, top).setVisible(this.sprite.visible && showLabel);
-    this.bubble?.setPosition(x, top - (showLabel ? 9 : 2)).setVisible(this.sprite.visible);
+    if (this.side) this.bubble?.setPosition(x + this.side * (this.bubbleSize.w + 10), Math.max(y - 8, this.ceiling + this.bubbleSize.h + 5));
+    else this.bubble?.setPosition(x, top - (showLabel ? 9 : 2));
+    this.bubble?.setVisible(this.sprite.visible && !this.hush);
   }
 
   setShown(v: boolean) {
@@ -69,6 +79,7 @@ export class Avatar {
     const t = s.add.text(0, 0, text, { fontFamily: BODY_FONT, fontSize: "8px", fontStyle: "600", color: "#3a2a55", wordWrap: { width: 96, useAdvancedWrap: true }, align: "center" }).setOrigin(0.5, 1).setResolution(5);
     t.texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
     const w = Math.ceil(t.width / 2) + 5, h = Math.ceil(t.height) + 5, fill = this.mine ? 0xffeef4 : 0xfff8e4, edge = 0x4a3270;
+    this.bubbleSize = { w, h };
     const g = s.add.graphics();
     // stepped pixel corners and a small tail
     g.fillStyle(edge).fillRect(-w + 1, -h - 4, w * 2 - 2, h + 1).fillRect(-w, -h - 3, w * 2, h - 1).fillRect(-3, -3, 6, 2).fillRect(-2, -1, 4, 1);
