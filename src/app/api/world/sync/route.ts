@@ -5,6 +5,7 @@ import { getMe, getPartner } from "@/lib/auth";
 import { DIRS, EMOTES, PARTNER_TIMEOUT_MS, POSES, ZONE_IDS } from "@/lib/world";
 import { GALLERY_DOOR, galleryCollides, gallerySpawn, inGallery } from "@/game/gallery";
 import { galleryUnlocked } from "@/lib/midnight-server";
+import { getCoopSnapshot } from "@/lib/coop-server";
 import { MAP_H, MAP_W, TILE, zoneAt } from "@/game/map";
 
 export const dynamic = "force-dynamic";
@@ -91,10 +92,13 @@ export async function POST(req: Request) {
     .where(and(or(eq(interactions.fromId, me.id), eq(interactions.toId, me.id)), gte(interactions.createdAt, new Date(now.getTime() - 60_000))))
     .orderBy(interactions.id);
 
+  const coop = await getCoopSnapshot(me);
+
   return Response.json({
     t: now.getTime(),
     correction,
     partner: partnerOut,
+    coop,
     messages: msgRows.map((m) => ({ id: m.id, mine: m.playerId === me.id, text: m.text, at: m.createdAt.getTime() })),
     interactions: ixRows.map((i) => ({
       id: i.id,

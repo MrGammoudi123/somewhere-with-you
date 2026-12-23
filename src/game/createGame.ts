@@ -1,9 +1,11 @@
 import Phaser from "phaser";
-import { buildMap, collides, MAP_H, MAP_W, TILE, zoneAt, type WorldMap } from "./map";
+import { buildMap, collides, GARDEN_TREE_TILE, MAP_H, MAP_W, TILE, zoneAt, type WorldMap } from "./map";
 import { FRAMES, FRAME_H, makeBuilding, makeCharacterSheet, makeGround, makeProps } from "./art";
 import { GALLERY, GALLERY_DOOR, galleryCollides, inGallery } from "./gallery";
 import { drawGallery, drawLibraryDoor } from "./gallery-art";
 import type { CoupleKind, Dir, GameBridge } from "./bridge";
+import { makeGardenTrees } from "./coop-art";
+import { play as sfx } from "./sfx";
 
 const SPEED = 62; // native px / second
 const EMOJI: Record<string, string> = { wave: "👋", heart: "❤️", laugh: "😂", flower: "🌸", sparkle: "✨", sleepy: "💤" };
@@ -136,6 +138,8 @@ class WorldScene extends Phaser.Scene {
   zoneTimer = 0;
   room = false;
   islandMask!: Phaser.GameObjects.Rectangle;
+  gardenTree?: Phaser.GameObjects.Image;
+  gardenStage = -1;
 
   constructor() {
     super("world");
@@ -177,6 +181,13 @@ class WorldScene extends Phaser.Scene {
       if (o.kind === "lamp") this.glows.push(this.add.image(o.tx * TILE + 8, bottom - 22, "glow").setBlendMode(Phaser.BlendModes.ADD).setDepth(9001).setAlpha(0));
       if (o.kind === "building") this.glows.push(this.add.image(o.tx * TILE + (o.w * TILE) / 2, bottom - 8, "glow").setScale(0.9).setBlendMode(Phaser.BlendModes.ADD).setDepth(9001).setAlpha(0));
     }
+
+    // Shared Secret Garden tree: its texture follows the co-op stage from the server.
+    makeGardenTrees(this);
+    this.gardenTree = this.add
+      .image((GARDEN_TREE_TILE.tx + 0.5) * TILE, (GARDEN_TREE_TILE.ty + 1) * TILE, "garden-0")
+      .setOrigin(0.5, 1)
+      .setDepth((GARDEN_TREE_TILE.ty + 1) * TILE);
 
     drawLibraryDoor(this);
     drawGallery(this);
@@ -223,6 +234,7 @@ class WorldScene extends Phaser.Scene {
       showEmote: (mine, e) => this.showEmote(mine, e),
       localEmote: (e) => this.showEmote(true, e),
       playCouple: (kind, init, ax, ay) => this.playCouple(kind, init, ax, ay),
+      coopFx: (kind, stage) => this.coopFx(kind, stage),
       toggleSit: () => {
         if (this.pose === "sit") {
           this.pose = "none";
@@ -296,6 +308,23 @@ class WorldScene extends Phaser.Scene {
         ease: "Sine.easeOut",
         onComplete: () => s.destroy(),
       });
+    }
+  }
+
+  /** Celebration for a completed co-op step. Triggered from the shared server snapshot, so both players see it. */
+  coopFx(kind: "garden" | "coffee", stage: number) {
+    if (this.room) return;
+    if (kind === "garden") {
+      const x = (GARDEN_TREE_TILE.tx + 0.5) * TILE, y = (GARDEN_TREE_TILE.ty + 0.5) * TILE;
+      this.burst(x, y - 26, "sparkle", stage === 1 ? 4 : 9);
+      if (stage > 1) this.burst(x, y - 22, "heart", 4);
+      if (this.gardenTree) this.tweens.add({ targets: this.gardenTree, scaleY: 1.12, scaleX: 0.94, duration: 180, yoyo: true, ease: "Sine.easeInOut" });
+      sfx(stage === 1 ? "pop" : "chime");
+    } else {
+      // Café door, on the south side of the building.
+      const x = 12 * TILE + 8, y = 23 * TILE - 6;
+      this.burst(x, y, "heart", 6);
+      sfx("chime");
     }
   }
 
@@ -432,7 +461,13 @@ class WorldScene extends Phaser.Scene {
     const hour = (b.midnight.celebration || (b.midnight.nightfall && b.local.zone === "hill")) ? 0 : b.hourOverride ?? now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
     const { color, night } = lightAt(hour);
     this.light.setFillStyle(color);
-    for (const g of this.glows) g.setAlpha(night * 0.55);
+    // Lantern flicker: each light has its own phase, so the lanterns never pulse in unison.
+    for (const g of this.glows) g.setAlpha(night * (0.5 + 0.08 * Math.sin(time / 170 + g.x * 0.13 + g.y * 0.07)));
+    const gs = b.coop?.garden.stage ?? 0;
+    if (this.gardenTree && gs !== this.gardenStage) {
+      this.gardenStage = gs;
+      this.gardenTree.setTexture(`garden-${gs}`);
+    }
     for (const f of this.fireflies) {
       f.p += dt;
       f.s.setPosition(f.ox + Math.sin(f.p * 0.7) * 10, f.oy + Math.cos(f.p * 0.9) * 7);

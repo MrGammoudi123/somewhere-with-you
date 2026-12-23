@@ -81,7 +81,21 @@ Café activities, the furnished home and cinema are later work. This repo hosts 
 - [ ] Owner approval of photos, captions and final midnight message; physical devices and live Arena QA
 - [Local Windows rehearsal](M007_1_MEMORY_GALLERY.md) · [Observed test results](M007_1_TEST_RESULTS.md)
 
-### M008 — QA (Dec 29) ⬜  · M009 — Release candidate (Dec 30) ⬜  · M010 — Launch (Dec 31) ⬜
+### M008 — Tunisian voice, co-op island (Dec 28, this release) 🟡
+- [x] Centralized Tunisian Arabizi copy in `src/lib/i18n.ts`; English controls/system UI, Tunisian narrative and questions; names and player messages untouched
+- [x] Secret Garden co-op: solo planting, shared watering, 6 persistent growth stages ([tests](M008_TEST_RESULTS.md))
+- [x] Café co-op: complementary coffee roles, shared counter, editable question-of-the-night deck with reveal-after-reply
+- [x] Original synthesized sound effects with mute toggle (no audio files)
+- [x] Two-session API test (16/16) and two-browser rehearsal (7/7) with screenshots
+- [ ] Ambient music (needs an original or licensed track)
+- [ ] Gift a flower / dancing (cut for this release)
+- [ ] Quiet viewpoint under the stars (cut for this release)
+- [ ] Compact mobile layout for co-op cards (overlaps café on 390 px)
+- [ ] Real-device and cross-network verification; live Arena QA (not done here)
+
+### M007.1 completion note: the castle library and midnight rules are unchanged by M008.
+
+### M009 — QA (Dec 29) ⬜  · M010 — Release candidate (Dec 30) ⬜  · Launch (Dec 31) ⬜
 See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 
 ## Cut-line (if time runs short, in this order)

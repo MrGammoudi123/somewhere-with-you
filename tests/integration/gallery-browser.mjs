@@ -90,8 +90,8 @@ try {
   await waitFor(async()=> (await state(g)).mode==="rehearsal","guest mode");
   await moveTo(hp,h,"x",568);await moveTo(hp,h,"y",120);
   await moveTo(gp,g,"x",568);await moveTo(gp,g,"y",120);
-  await hp.getByText("Locked until midnight",{exact:false}).waitFor();
-  await gp.getByText("Locked until midnight",{exact:false}).waitFor();
+  await hp.getByRole("status").filter({hasText:"Locked until midnight"}).waitFor();
+  await gp.getByRole("status").filter({hasText:"Locked until midnight"}).waitFor();
   await hp.keyboard.press("e");assert((await pos(h)).x<960);
   const forged = await h.request.post(base+"/api/world/sync",{data:{x:1160,y:184,zone:"gallery",dir:"up"}});
   assert.equal(forged.status(),200);assert.equal((await forged.json()).correction.x,568);
@@ -99,15 +99,15 @@ try {
   // Existing Journal remains shared. Real movement synchronization is checked below in room too.
   await hp.getByRole("button",{name:"Menu"}).click();await hp.getByRole("button",{name:/Shared journal/}).click();
   await hp.getByPlaceholder("A title for this memory").fill("Gallery test");await hp.getByPlaceholder("What do you want to remember?").fill("Synthetic fixture");
-  await hp.getByRole("button",{name:"Save to our journal"}).click();await hp.getByText("Gallery test",{exact:true}).waitFor();await hp.getByRole("button",{name:"✕"}).click();
+  await hp.getByRole("button",{name:"Save to our journal"}).click();await hp.getByText("Gallery test",{exact:true}).waitFor();await hp.getByRole("button",{name:"Close"}).click();
   await gp.getByRole("button",{name:"Menu"}).click();await gp.getByRole("button",{name:/Shared journal/}).click();
-  await gp.getByText("Gallery test",{exact:true}).waitFor();await gp.getByText("Prior memory",{exact:true}).waitFor();await gp.getByRole("button",{name:"✕"}).click();
+  await gp.getByText("Gallery test",{exact:true}).waitFor();await gp.getByText("Prior memory",{exact:true}).waitFor();await gp.getByRole("button",{name:"Close"}).click();
   pass("separate Host/Guest login and shared Journal including prior entry");
   await hp.getByRole("button",{name:"Start rehearsal"}).click();
   await hp.getByLabel("Shared countdown").waitFor();await gp.getByLabel("Shared countdown").waitFor();
   const at=await getTarget(hp);assert.equal(await getTarget(gp),at);
   assert.deepEqual((await state(h)).lit,{host:false,guest:false});
-  await hp.getByText("Locked until midnight",{exact:false}).waitFor();
+  await hp.getByRole("status").filter({hasText:"Locked until midnight"}).waitFor();
   // Guest is absent at midnight. Both lantern halves stay unlit.
   await gp.close();
   await hp.getByRole("dialog",{name:"Midnight finale"}).waitFor({timeout:70000});
@@ -121,7 +121,7 @@ try {
   // A late Guest opens the same saved account in a separate, skewed-clock context.
   const late=await g.newPage();await late.goto(base);await late.locator("canvas").waitFor();
   await late.getByRole("dialog",{name:"Midnight finale"}).waitFor();
-  const close=late.getByRole("button",{name:/Return to island|Back to the island/});await close.click();
+  const close=late.getByRole("button",{name:/Return to island/});await close.click();
   await late.getByRole("button",{name:/Enter Castle Library/}).tap();
   await waitFor(async()=> (await pos(g)).x>=1024,"late guest entered via touch");
   await late.getByText("Memory Gallery",{exact:true}).waitFor();
@@ -143,9 +143,9 @@ try {
 
   // Walk left of central chess table, then up to all three frames with real movement.
   await moveTo(hp,h,"x",1080);await moveTo(hp,h,"y",76);
-  await hp.getByRole("button",{name:/Open Our Library/}).waitFor();
+  await hp.getByRole("button",{name:/Open: Maktabetna/}).waitFor();
   await hp.keyboard.press("e");
-  await hp.getByRole("dialog",{name:"Our Library"}).waitFor();
+  await hp.getByRole("dialog",{name:"Maktabetna"}).waitFor();
   assert.equal(await late.getByRole("dialog").count(),0);
   // Touch movement through the actual emulated mobile joystick while Host reads.
   const old=(await pos(g)).x;await late.bringToFront();
@@ -155,30 +155,30 @@ try {
   await sleep(550);
   await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
   await waitFor(async()=> (await pos(g)).x<old-8,"guest touch movement while host reads");
-  assert.equal(await hp.getByRole("dialog",{name:"Our Library"}).count(),1);
+  assert.equal(await hp.getByRole("dialog",{name:"Maktabetna"}).count(),1);
   if(process.env.SWY_SCREENSHOT_DIR)await hp.screenshot({path:process.env.SWY_SCREENSHOT_DIR+"/gallery-frame.png"});
   await hp.getByRole("button",{name:"Close frame"}).click();
   await moveTo(hp,h,"x",1160);
-  await hp.getByRole("button",{name:/Open Our Pizza Recipe/}).click();
-  await hp.getByRole("dialog",{name:"Our Pizza Recipe"}).waitFor();await hp.getByRole("button",{name:"Close frame"}).click();
+  await hp.getByRole("button",{name:/Open: Recette el pizza mte3na/}).click();
+  await hp.getByRole("dialog",{name:"Recette el pizza mte3na"}).waitFor();await hp.getByRole("button",{name:"Close frame"}).click();
   await moveTo(hp,h,"x",1244);
-  await hp.getByRole("button",{name:/Open Five Months, Five Years/}).click();
-  await hp.getByRole("dialog",{name:"Five Months, Five Years"}).waitFor();
-  await hp.getByText(/Not a live counter/).waitFor();await hp.getByRole("button",{name:"Close frame"}).click();
+  await hp.getByRole("button",{name:/Open: 5 chhour, 5 snin/}).click();
+  await hp.getByRole("dialog",{name:"5 chhour, 5 snin"}).waitFor();
+  await hp.getByText(/Machi counter 7ay/).waitFor();await hp.getByRole("button",{name:"Close frame"}).click();
   pass("all three cards open and close; opening a card is local; emulated touch joystick moves Guest independently");
   // Replay is local and must not move the partner.
   await hp.getByRole("button",{name:"Replay finale"}).click();
   await hp.getByRole("dialog",{name:"Midnight finale"}).waitFor();
   assert.equal(await late.getByRole("dialog").count(),0);
   await moveTo(late,g,"x",1080);await moveTo(late,g,"y",76);
-  await late.getByRole("button",{name:/Open Our Library/}).tap();
-  await late.getByRole("dialog",{name:"Our Library"}).waitFor();
+  await late.getByRole("button",{name:/Open: Maktabetna/}).tap();
+  await late.getByRole("dialog",{name:"Maktabetna"}).waitFor();
   await late.getByRole("button",{name:"Close frame"}).tap();
   assert((await pos(g)).x>=1024);
-  await hp.getByRole("button",{name:/Return to island|Back to the island/}).click();
+  await hp.getByRole("button",{name:/Return to island/}).click();
   // Both stand near the gallery wall for evidence.
   await moveTo(hp,h,"x",1160);await moveTo(late,g,"x",1114);
-  assert((await late.getByLabel("Castle Library controls").boundingBox()).width<=390);
+  assert((await late.getByLabel("Castle Library").boundingBox()).width<=390);
   if(process.env.SWY_SCREENSHOT_DIR){await hp.screenshot({path:process.env.SWY_SCREENSHOT_DIR+"/gallery.png"});await late.screenshot({path:process.env.SWY_SCREENSHOT_DIR+"/gallery-mobile.png"});}
   assert.deepEqual((await db.query("select * from world_state")).rows,before);
   assert.equal((await db.query("select count(*)::int as n from journal_entries")).rows[0].n,2);

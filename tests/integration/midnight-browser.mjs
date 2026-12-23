@@ -91,15 +91,15 @@ try {
   pass("independent authenticated browser sessions; unauthorized and guest-start rejected");
   // First prove normal movement and Journal using actual UI, before triggering the clock.
   const old=(await pos(h)).y;
-  await hp.bringToFront();await hp.keyboard.down("ArrowUp");await sleep(350);await hp.keyboard.up("ArrowUp");
-  await waitFor(async()=> (await pos(h)).y<old-8,"host keyboard movement");
+  await hp.bringToFront();await hp.keyboard.down("ArrowUp");
+  try { await waitFor(async()=> (await pos(h)).y<old-8,"host keyboard movement"); } finally { await hp.keyboard.up("ArrowUp"); }
   const seen=await gp.waitForResponse(r=>r.url().endsWith("/api/world/sync")&&r.ok(),{timeout:10000});
   assert.equal((await seen.json()).partner.name,"Test Host");
   await hp.getByRole("button",{name:"Menu"}).click();await hp.getByRole("button",{name:/Shared journal/}).click();
   await hp.getByPlaceholder("A title for this memory").fill("M007 browser test");await hp.getByPlaceholder("What do you want to remember?").fill("Journal fixture");
-  await hp.getByRole("button",{name:"Save to our journal"}).click();await hp.getByText("M007 browser test",{exact:true}).waitFor();await hp.getByRole("button",{name:"✕"}).click();
+  await hp.getByRole("button",{name:"Save to our journal"}).click();await hp.getByText("M007 browser test",{exact:true}).waitFor();await hp.getByRole("button",{name:"Close"}).click();
   await gp.getByRole("button",{name:"Menu"}).click();await gp.getByRole("button",{name:/Shared journal/}).click();
-  await gp.getByText("M007 browser test",{exact:true}).waitFor();await gp.getByText("Prior memory",{exact:true}).waitFor();await gp.getByRole("button",{name:"✕"}).click();
+  await gp.getByText("M007 browser test",{exact:true}).waitFor();await gp.getByText("Prior memory",{exact:true}).waitFor();await gp.getByRole("button",{name:"Close"}).click();
   pass("browser keyboard movement synced to guest; Journal saved and visible in guest session");
   await hp.getByRole("button",{name:"Start rehearsal"}).click();
   await hp.getByLabel("Shared countdown").waitFor();await gp.getByLabel("Shared countdown").waitFor();
@@ -112,9 +112,9 @@ try {
   pass("same 60-second target despite skewed guest clock; start idempotent; both bridge lantern halves lit");
   // Both walk around the fountain using keyboard controls, including the narrow guest viewport.
   await moveTo(hp,h,"y",460);await moveTo(hp,h,"x",440);await moveTo(hp,h,"y",312);await moveTo(hp,h,"x",472);await moveTo(hp,h,"y",150);
-  await hp.getByText("Stay together and watch the sky.").waitFor();
+  await hp.getByText("Wa9fou m3a b3adhkom w chouf es-sma.").waitFor();
   await moveTo(gp,g,"y",460);await moveTo(gp,g,"x",440);await moveTo(gp,g,"y",312);await moveTo(gp,g,"x",472);await moveTo(gp,g,"y",150);
-  await gp.getByText("Stay together and watch the sky.").waitFor();
+  await gp.getByText("Wa9fou m3a b3adhkom w chouf es-sma.").waitFor();
   pass("both navigated bridge to Midnight Hill using actual movement and collision");
   await hp.reload();await hp.getByLabel("Shared countdown").waitFor();assert.equal(await getTarget(hp),at);
   await g.setOffline(true);await sleep(1500);await g.setOffline(false);
@@ -123,12 +123,12 @@ try {
   if(process.env.SWY_SCREENSHOT_DIR){await hp.screenshot({path:process.env.SWY_SCREENSHOT_DIR+"/countdown.png"});await gp.screenshot({path:process.env.SWY_SCREENSHOT_DIR+"/mobile-countdown.png"});}
   assert((await gp.locator(".midnight-hud").boundingBox()).width<=390);
   await Promise.all([hp.getByRole("dialog",{name:"Midnight finale"}).waitFor({timeout:70000}),gp.getByRole("dialog",{name:"Midnight finale"}).waitFor({timeout:70000})]);
-  await Promise.all([hp.getByText("Happy New Year!",{exact:true}).last().waitFor(),gp.getByText("Happy New Year!",{exact:true}).last().waitFor()]);
+  await Promise.all([hp.getByText("3am jdid m3a b3adhna!",{exact:true}).last().waitFor(),gp.getByText("3am jdid m3a b3adhna!",{exact:true}).last().waitFor()]);
   assert.equal((await state(h)).eventAt,at);assert.equal((await state(g)).eventAt,at);
   if(process.env.SWY_SCREENSHOT_DIR){await hp.screenshot({path:process.env.SWY_SCREENSHOT_DIR+"/reveal.png"});await gp.screenshot({path:process.env.SWY_SCREENSHOT_DIR+"/mobile-reveal.png"});}
   pass("both browser sessions see shared reveal; narrow HUD fits viewport");
-  await hp.getByRole("button",{name:"Back to the island"}).waitFor({timeout:25000});await hp.getByRole("button",{name:"Back to the island"}).click();
-  await gp.getByRole("button",{name:"Back to the island"}).waitFor();await gp.getByRole("button",{name:"Back to the island"}).click();
+  await hp.getByRole("button",{name:"Return to island"}).waitFor({timeout:25000});await hp.getByRole("button",{name:"Return to island"}).click();
+  await gp.getByRole("button",{name:"Return to island"}).waitFor();await gp.getByRole("button",{name:"Return to island"}).click();
   await gp.reload();await gp.getByRole("dialog",{name:"Midnight finale"}).waitFor();
   await gp.getByRole("button",{name:"Replay",exact:true}).click();
   await waitFor(async()=> (await gp.getByRole("dialog").getAttribute("data-phase"))==="quiet","local replay");
