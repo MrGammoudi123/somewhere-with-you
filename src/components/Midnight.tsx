@@ -1,59 +1,48 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { gameRequest } from "@/lib/game-request";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameBridge } from "@/game/bridge";
-import { countdownText, estimatedNow, remainingSeconds, revealPhase, SHOW_MS, type MidnightState, type Role } from "@/lib/midnight";
+import { T } from "@/i18n/tn";
+import { countdownText, estimatedNow, remainingSeconds, revealPhase, type MidnightState, type Role } from "@/lib/midnight";
+import Fireworks from "./Fireworks";
+import Icon from "./Icon";
+import { loadMemories } from "./Memories";
 
 type Sample = MidnightState & { receivedAt: number };
-const colors = ["#ffd88b", "#ffa5ce", "#9be5ff", "#c0a8ff"];
-const bursts = [{x:25,y:30,t:1.5},{x:74,y:23,t:3},{x:49,y:42,t:5},{x:18,y:18,t:7},{x:80,y:39,t:8.5},{x:52,y:18,t:10},{x:33,y:41,t:12}];
 
-// Deterministic pixel animation: a common server-relative elapsed time, no random or client wall clock.
-function Fireworks({ elapsed }: { elapsed: number }) {
-  const t = elapsed / 1000;
-  return <svg aria-hidden="true" className="absolute inset-0 h-full w-full" viewBox="0 0 100 70" preserveAspectRatio="xMidYMid slice" shapeRendering="crispEdges">
-    {bursts.map((b, i) => {
-      const age = t - b.t;
-      if (age < 0 || age > 3.3) return null;
-      return <g key={i} opacity={Math.max(0, 1 - age / 3.3)}>
-        {Array.from({length:24}, (_,j) => {
-          const a = j * Math.PI / 12 + i * .17;
-          const r = Math.min(17, age * 10) * (j % 3 === 0 ? .65 : 1);
-          return <rect key={j} x={Math.round(b.x + Math.cos(a)*r)} y={Math.round(b.y + Math.sin(a)*r + age*age*.7)} width=".9" height=".9" fill={colors[(i+j)%4]} />;
-        })}
-      </g>;
-    })}
-  </svg>;
-}
-
-export default function Midnight({ role, zone, bridge }: { role: Role; zone: string; bridge: React.RefObject<GameBridge | null> }) {
+/**
+ * Countdown, lanterns and finale. Samples of the server clock arrive with the normal sync,
+ * so there is no separate polling until the last seconds, when confirmation must be prompt.
+ */
+export default function Midnight({ role, names, zone, bridge, source }: { role: Role; names: Record<Role, string>; zone: string; bridge: React.RefObject<GameBridge | null>; source: React.RefObject<((m: MidnightState) => void) | null> }) {
   const [sample, setSample] = useState<Sample | null>(null);
   const [mono, setMono] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [closedEvent, setClosedEvent] = useState("");
   const [replayAt, setReplayAt] = useState<number | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [open, setOpen] = useState<boolean | null>(null);
   const last = useRef(0);
-  const accept = (s: MidnightState) => {
+  const accept = useCallback((s: MidnightState) => {
     if (s.serverNow < last.current) return; // ignore an older overlapping response
     last.current = s.serverNow;
     const receivedAt = performance.now();
     setSample({ ...s, receivedAt });
     setMono(receivedAt);
-  };
-  useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
-    async function poll() {
-      try {
-        const r = await fetch("/api/world/midnight", { cache: "no-store" });
-        if (r.ok && !stopped) accept(await r.json());
-      } catch { /* countdown remains anchored; wait for server confirmation */ }
-      if (!stopped) timer = setTimeout(poll, 500);
-    }
-    void poll();
-    const animation = setInterval(() => setMono(performance.now()), 100);
-    return () => { stopped = true; clearTimeout(timer); clearInterval(animation); };
   }, []);
+  const poll = useCallback(async () => {
+    try {
+      const r = await gameRequest("/api/world/midnight", { cache: "no-store" });
+      if (r.ok) accept((await r.json()) as MidnightState);
+    } catch { /* countdown remains anchored; wait for server confirmation */ }
+  }, [accept]);
+  useEffect(() => {
+    source.current = accept;
+    void poll();
+    return () => { source.current = null; };
+  }, [accept, poll, source]);
+
   const at = sample?.eventAt ?? null;
   const now = sample ? estimatedNow(sample, mono) : 0;
   const confirmed = !!sample && at !== null && sample.serverNow >= at;
@@ -63,57 +52,117 @@ export default function Midnight({ role, zone, bridge }: { role: Role; zone: str
   const showing = automatic || replayAt !== null;
   const playback = replayAt !== null ? Math.max(0, mono - replayAt) : elapsed;
   const phase = revealPhase(playback);
-  const nightfall = at !== null && at - now <= 60_000;
-  const lanternCelebration = (confirmed && elapsed >= 1500) || (replayAt !== null && playback >= 1500);
+  const left = at === null ? Infinity : at - now;
+  const nightfall = left <= 60_000;
+  const celebration = (confirmed && elapsed >= 1500) || (replayAt !== null && playback >= 1500);
+
+  const lively = showing || (left < 90_000 && !confirmed);
   useEffect(() => {
-    if (bridge.current && sample) {
-      bridge.current.midnight = { lit: sample.lit, celebration: lanternCelebration, nightfall };
-      bridge.current.galleryUnlocked = confirmed;
-    }
-  }, [bridge, sample, lanternCelebration, nightfall, confirmed]);
+    const t = setInterval(() => setMono(performance.now()), lively ? 100 : 500);
+    return () => clearInterval(t);
+  }, [lively]);
+  // Around zero, ask directly and often; at every other moment the sync sample is enough.
+  const urgent = !confirmed && left < 2500;
+  useEffect(() => {
+    if (!urgent) return;
+    const t = setInterval(() => void poll(), 500);
+    return () => clearInterval(t);
+  }, [urgent, poll]);
+  useEffect(() => {
+    const b = bridge.current;
+    if (!b || !sample) return;
+    b.midnight = { lit: sample.lit, celebration, nightfall };
+    b.galleryUnlocked = confirmed;
+    b.finaleOpen = showing;
+  }, [bridge, sample, celebration, nightfall, confirmed, showing]);
+  useEffect(() => {
+    if (!showing) return;
+    let live = true;
+    void loadMemories().then((m) => live && m && setMessage(m.message));
+    return () => { live = false; };
+  }, [showing]);
 
   async function action(action: "light" | "start") {
     setBusy(true); setError("");
     try {
-      const r = await fetch("/api/world/midnight", { method: "POST", headers: {"content-type":"application/json"}, body: JSON.stringify({action}) });
+      bridge.current?.wake();
+      const r = await gameRequest("/api/world/midnight", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) });
       const data = await r.json();
       if (r.ok) accept(data);
-      else setError(data.error ?? "Try again.");
-    } catch { setError("Connection unavailable. Try again."); }
+      else setError(data.error ?? T.err.generic);
+    } catch { setError(T.err.offline); }
     finally { setBusy(false); }
   }
   function close() { setClosedEvent(eventKey); setReplayAt(null); }
-  function replay() { setReplayAt(performance.now()); }
+  function replay() { setReplayAt(performance.now()); setMono(performance.now()); }
   if (!sample) return null;
-  const seconds = at === null ? 0 : remainingSeconds(at, now);
-  const lit = sample.lit;
-  return <>
-    <aside className="midnight-hud absolute left-1/2 top-[5.2rem] z-10 w-[min(92vw,360px)] -translate-x-1/2 rounded-2xl border border-amber-200/35 bg-[#171a32]/90 px-3 py-2 text-center text-xs text-amber-50 shadow-lg sm:top-16">
-      <p className="font-bold tracking-wide text-amber-200">{sample.mode === "rehearsal" ? "LOCAL REHEARSAL · 60s" : "MIDNIGHT HILL · TUNIS"}</p>
-      {at === null ? <p className="mt-1">Meet at the bridge. {role === "host" ? <button className="btn !py-1 !px-2" disabled={busy} onClick={() => action("start")}>Start rehearsal</button> : "Waiting for Host to start."}</p> :
-        confirmed ? <p className="mt-1">Happy New Year! <button className="btn !py-1 !px-2" onClick={replay}>Replay finale</button></p> :
-        <><output aria-label="Shared countdown" data-event-at={at} className="block text-xl font-black tabular-nums">{countdownText(seconds)}</output>
-          <p>{seconds === 0 ? "Waiting for server confirmation…" : zone === "hill" ? "Stay together and watch the sky." : zone === "arrival" ? "Meet at the bridge. Light your half, then follow the golden lanterns north." : "Follow the golden lanterns north to Midnight Hill."}</p>
-          <p className="mt-1" aria-label="Shared lantern status">Host {lit.host ? "◆ lit" : "◇ waiting"} · Guest {lit.guest ? "◆ lit" : "◇ waiting"}</p>
-          {zone === "arrival" && !lit[role] && <button className="btn mt-1 !py-1 !px-3" disabled={busy} onClick={() => action("light")}>Light my half</button>}
-        </>}
-      {error && <p role="alert" className="text-rose-200">{error}</p>}
-    </aside>
-    {showing && <section role="dialog" aria-label="Midnight finale" data-phase={phase} className="absolute inset-0 z-30 grid place-items-center overflow-hidden bg-[#10152d]/45 px-4 text-center text-amber-50">
-      <div className="absolute inset-0 bg-gradient-to-b from-[#0a1029]/65 via-[#23284d]/10 to-[#372542]/50 pointer-events-none" />
-      {phase === "fireworks" && <Fireworks elapsed={playback} />}
-      <div className="relative max-w-sm rounded-3xl border border-amber-100/20 bg-[#171a32]/75 px-6 py-6 shadow-2xl">
-        {phase === "quiet" ? <><p className="text-amber-200">Midnight Hill</p><h2 className="mt-3 text-2xl font-bold">A moment of quiet…</h2></> : <>
-          <p className="text-amber-200 text-xs tracking-widest">1 JANUARY 2027 · AFRICA/TUNIS</p>
-          <div aria-hidden="true" className="mx-auto my-3 flex justify-center gap-3"><span className="midnight-lantern">◆</span><span className="midnight-lantern">◆</span></div>
-          <h2 className="text-3xl font-black">Happy New Year!</h2>
-          <p className="mt-3 text-sm">A new year begins, here together.</p>
-          <p className="mt-3 text-xs text-amber-200">Private message placeholder · awaiting approval</p>
-          <p className="mt-4 text-sm">✦ A keepsake key for the Castle Library ✦</p>
-        </>}
-        {playback >= SHOW_MS && <div className="mt-5 flex flex-wrap justify-center gap-2"><button className="btn" onClick={replay}>Replay</button><button className="btn btn-primary" onClick={close}>Back to the island</button></div>}
-        {playback < SHOW_MS && <button className="btn mt-4 !py-1" onClick={close}>Return to island</button>}
-      </div>
-    </section>}
-  </>;
+
+  const seconds = at === null ? 0 : remainingSeconds(at, now), lit = sample.lit;
+  // Details open by themselves where they matter; anywhere else the clock stays a small pill.
+  const useful = at === null || (!confirmed && (zone === "hill" || (zone === "arrival" && !lit[role]) || seconds < 600));
+  const expanded = open ?? useful;
+  const start = replayAt;
+  const elapsedNow = () => (start !== null ? performance.now() - start : at === null ? 0 : estimatedNow(sample, performance.now()) - at);
+
+  return (
+    <>
+      {!showing && (
+        <aside className="midnight-hud pointer-events-none absolute left-1/2 top-[max(3.6rem,calc(env(safe-area-inset-top)+3.4rem))] z-10 -translate-x-1/2 text-center text-sm sm:top-2.5">
+          {confirmed ? (
+            <div className="chip pointer-events-auto flex items-center gap-2 px-2 py-1"><Icon name="star" /><span className="pixel-font text-base text-[#ffe0a0]">{T.midnight.done}</span><button className="btn btn-sm btn-gold" onClick={replay}>{T.midnight.replay}</button></div>
+          ) : (
+            <div className={`${expanded ? "panel panel-gold w-[min(88vw,19rem)] px-3 py-2" : "chip mx-auto w-fit px-3 py-1"} pointer-events-auto`}>
+              {expanded && <p className="pixel-font text-xs text-[#ffe0a0]">{sample.mode === "rehearsal" ? T.midnight.rehearsal : T.midnight.head}</p>}
+              {at !== null && (
+                <button className="pixel-font flex min-h-7 w-full items-center justify-center gap-2" aria-expanded={expanded} aria-label={expanded ? T.midnight.less : T.midnight.more} onClick={() => setOpen(!expanded)}>
+                  <Icon name="moon" size={16} />
+                  <output aria-label={T.midnight.countdown} data-event-at={at} className={`tabular-nums ${expanded ? "text-xl" : "text-base"}`}>{countdownText(seconds)}</output>
+                </button>
+              )}
+              {expanded && (at === null ? (
+                <div className="mt-1"><p>{T.midnight.meet}</p>{role === "host" ? <button className="btn btn-gold btn-sm" disabled={busy} onClick={() => action("start")}>{T.midnight.start}</button> : <p className="text-xs">{T.midnight.startWait}</p>}</div>
+              ) : (
+                <>
+                  <p className="text-xs leading-snug text-[#ffeedd]">{seconds === 0 ? T.midnight.confirm : zone === "hill" ? T.midnight.hill : zone === "arrival" ? T.midnight.arrival : T.midnight.follow}</p>
+                  <p className="mt-1 flex items-center justify-center gap-3 text-xs" aria-label={T.midnight.lanterns}>
+                    {(["host", "guest"] as const).map((r) => <span key={r} className="flex items-center gap-1"><Icon name={lit[r] ? "lantern" : "lanternOff"} size={14} />{names[r]} · {lit[r] ? T.midnight.lit : T.midnight.unlit}</span>)}
+                  </p>
+                  {zone === "arrival" && !lit[role] && <button className="btn btn-gold btn-sm mt-1" disabled={busy} onClick={() => action("light")}><Icon name="lantern" size={16} />{T.midnight.light}</button>}
+                </>
+              ))}
+              {error && <p role="alert" className="text-xs text-[#ffb3c4]">{error}</p>}
+            </div>
+          )}
+        </aside>
+      )}
+      {showing && (
+        // The sky belongs to both of them: walking, hugging and emotes keep working underneath.
+        <section role="dialog" aria-label={T.midnight.dialog} data-phase={phase} className="pointer-events-none absolute inset-0 z-30 overflow-hidden text-center">
+          <Fireworks elapsed={elapsedNow} />
+          {phase === "quiet" && <h2 className="pixel-font fadeup absolute inset-x-0 top-[22%] text-3xl">{T.midnight.quiet}</h2>}
+          {phase === "fireworks" && (
+            <div className="popin absolute inset-x-3 top-[max(1rem,env(safe-area-inset-top))]">
+              <p className="pixel-font text-sm text-[#ffe0a0]">{T.midnight.date}</p>
+              <h2 className="pixel-font text-6xl sm:text-7xl" style={{ textShadow: "0 4px 0 #a83f68, 0 8px 0 rgba(10,13,42,.6)" }}>{T.midnight.done}</h2>
+              <button className="btn btn-sm pointer-events-auto mt-2" onClick={close}>{T.midnight.back}</button>
+            </div>
+          )}
+          {phase === "memory" && (
+            <div className="grid h-full place-items-center p-4">
+              <div className="panel panel-gold popin scroll pointer-events-auto max-h-[80dvh] w-full max-w-sm p-5">
+                <p className="pixel-font text-sm text-[#ffe0a0]">{T.midnight.date}</p>
+                <div aria-hidden="true" className="my-2 flex justify-center gap-4"><span className="flick"><Icon name="lantern" size={34} /></span><span className="flick" style={{ animationDelay: ".4s" }}><Icon name="lantern" size={34} /></span></div>
+                <h2 className="pixel-font text-4xl font-semibold">{T.midnight.done}</h2>
+                <p className="mt-2">{T.midnight.line}</p>
+                {message && <div className="mt-3 whitespace-pre-wrap break-words bg-[#fff3e0] p-3 text-left text-[#3a2a55]" style={{ boxShadow: "inset 0 0 0 3px #d9c39a" }}>{message}</div>}
+                {message === "" && role === "host" && <p className="mt-3 text-xs text-[#ffe0a0]">{T.midnight.noMessage}</p>}
+                <p className="mt-3 flex items-center justify-center gap-2 text-sm"><Icon name="key" />{T.midnight.key}</p>
+                <div className="mt-4 flex justify-center"><button className="btn" onClick={replay}>{T.midnight.again}</button><button className="btn btn-primary" onClick={close}>{T.midnight.back}</button></div>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+    </>
+  );
 }

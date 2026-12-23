@@ -14,3 +14,7 @@ personal/
 
 # Local Netlify folder
 .netlify
+
+# Local release packages and QA captures
+/public/*.zip
+/.qa

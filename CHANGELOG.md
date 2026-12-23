@@ -1,0 +1,36 @@
+# Changelog
+
+## M007.2 — Personal World & Creative Experience (23 December 2026)
+
+### Added
+- **Café** interior: pizza or coffee made by two people (two different jobs per step, then one press together), a table for two, question cards whose answers are revealed together, an editable deck, and an explicit "keep as a memory" button that writes to the Journal.
+- **Secret Garden**: one shared almond tree. One person digs, the other plants. Each person waters once per Tunis day, and watering on the same day grows it faster. A flower appears for every ten minutes spent online together.
+- **Darna**: a furnished home with five shared decoration slots, a fireplace, and a vase that fills with the flowers you give each other.
+- **Pier under the stars**: a quiet scene for two with shared shooting stars and a constellation that draws itself while you sit side by side.
+- **Couple interactions**: hand-in-hand walking (until either lets go), a synchronized dance and a flower gift. All need consent.
+- **Private content, in-game**: the host can prepare the midnight letter, photos and captions before midnight. They are stored only in your database, and the server refuses them to the guest until the event.
+- Seats on benches, chairs, sofas and cushions; the Book of the Island (shared statistics); original synthesized music, ambience and effects (music is off by default).
+- `curly` hair and an optional accessory. Existing saved looks remain valid.
+- 25 new unit tests and a two-browser suite for all new activities.
+
+### Changed
+- System UI is English; in-world narration is Tunisian Arabizi, in one file: `src/i18n/tn.ts`.
+- All art redrawn in code at the same 16 px scale: terrain, water, props, facades, interiors, characters, UI, icons. The palette and island layout are kept.
+- Night uses a light map: lamps reveal colour instead of fogging it.
+- The finale: the camera tilts up, a night sky opens, a longer firework programme ends with "2027" and hearts, and you can still walk, hug and dance during it.
+- Network: one adaptive sync carries everything, including the midnight clock. Both clients idle together: 22 requests per 10 s (one idle client alone used 58 before).
+- The server corrects positions inside walls and furniture, and picks couple anchors where both people fit.
+
+### Fixed
+- The golden trail was drawn over players' faces.
+- The finale card covered the fireworks.
+- Walking speed no longer depends on frame rate.
+- Double-tapping an answer to a request can no longer resolve it twice.
+- Refreshing while seated no longer leaves you inside the furniture.
+- A configuration or database problem shows a calm message instead of an error page. Login still fails closed.
+
+### Database
+- **No migration.** The new state uses namespaced rows (`m0072:*`) in the existing `world_state` table. No existing row is modified or removed.
+
+### Removed
+- `src/game/art.ts`, `src/game/gallery-art.ts`, `src/components/MemoryGallery.tsx` (replaced).

@@ -7,6 +7,8 @@ The conversation export is used **only** to personalise: question decks, hidden 
 2. A script (`scripts/build-memories.ts`, M006) will extract candidate memories into `private/memories.json` for **your review**. Nothing is used unless you approve it.
 3. `scripts/seed-private.ts` loads the approved file into PostgreSQL (letters, questions, unlock dates). The app reads it from the DB.
 
+> **Since M007.2** the midnight letter, frame photos and captions can be entered inside the game by the host (menu → *Prepare surprise*). They go straight to the private database; no file or script is needed. Café questions are added at the table.
+
 ## Content types we will craft from it
 | Content | Where it appears |
 | --- | --- |

@@ -7,24 +7,15 @@ Target: playable and deployed before **midnight, December 31 2026** — and kept
 
 **World:** the *Island of Lanterns* — a private magical island with sakura, a river, seven places that matter, and a hill that sees the first sunrise of the year.
 
-## What exists today (M001 foundation + early M002/M003/M005/M006 slices)
+## What exists today
 
-| Area | State |
-| --- | --- |
-| Invitation-only access (hashed codes, httpOnly sessions, rate-limited) | ✅ implemented |
-| Phaser 3 world: tile map, collision, camera, depth sorting | ✅ implemented |
-| Original procedural pixel art (tiles, props, 3 buildings, animated water, 2 customizable characters) | ✅ first pass |
-| Day/night lighting, lamps, fireflies, falling petals | ✅ implemented |
-| Desktop (WASD / arrows) + mobile (virtual joystick) controls | ✅ implemented |
-| Two-player realtime sync, partner presence, reconnection | ✅ implemented (HTTP sync; Colyseus is a later swap – see ADR-002) |
-| Chat bubbles, emotes, wave | ✅ implemented |
-| Hug / hold hands with consent + aligned two-character poses, sit | ✅ implemented |
-| Shared journal (PostgreSQL) | ✅ implemented |
-| Character creator (name, hair, skin, outfit) | ✅ implemented |
-| Interiors, mini-games, shared tree, scheduled letters, cinema, voice | ⏳ planned (see docs/ROADMAP.md) |
-| **Midnight Hill finale (countdown, fireworks, surprise, replay)** | ⏳ M007 — the core of v1.0 |
+A bridge, a plaza, a café where two people cook together, a shared garden, a home, a starry pier, a castle library that opens at midnight, and Midnight Hill. Invitation-only, two players, server-side clock, all in Tunisian Arabizi.
 
-Nothing in this table is marked "verified for release" until it is checked off in [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) with evidence.
+![Midnight on the hill](docs/screenshots/m007.2/15-finale-2027.png)
+
+- **Play, run on Windows, integrate, Netlify:** [docs/M007_2_PERSONAL_WORLD.md](docs/M007_2_PERSONAL_WORLD.md)
+- **What was tested, and what was not:** [docs/M007_2_TEST_RESULTS.md](docs/M007_2_TEST_RESULTS.md)
+- **Changes:** [CHANGELOG.md](CHANGELOG.md) · **Next steps:** [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Run it
 
@@ -45,8 +36,9 @@ Debug the lighting: `/?hour=23` previews the world at 23:00.
 
 ```
 src/app          Next.js app: pages + API routes (auth, sync, chat, interactions, journal)
-src/game         Phaser engine code: map (pure data), art generators, scene, net client, bridge
-src/components   React UI: gate, cinematic intro, character creator, HUD, journal
+src/game         Phaser scene, art generators, rooms and seats (pure data), couple choreography, audio, net client
+src/i18n         every player-facing string (Tunisian Arabizi)
+src/components   React UI: gate, intro, character creator, HUD, activities, memories, finale
 src/db           Drizzle schema + client
 src/lib          server-only auth/world helpers
 docs/            GAME_DESIGN, ART_BIBLE, ARCHITECTURE (+ADRs), ROADMAP, SECURITY, RELEASE_CHECKLIST

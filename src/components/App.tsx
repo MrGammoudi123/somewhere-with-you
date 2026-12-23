@@ -7,7 +7,7 @@ import Intro from "./Intro";
 
 type Stage = "gate" | "intro" | "creator" | "game" | "edit";
 
-export default function App({ initial }: { initial: Info | null }) {
+export default function App({ initial, notice }: { initial: Info | null; notice?: string }) {
   const [info, setInfo] = useState<Info | null>(initial);
   const [stage, setStage] = useState<Stage>(initial ? (initial.me.onboarded ? "game" : "intro") : "gate");
 
@@ -28,6 +28,7 @@ export default function App({ initial }: { initial: Info | null }) {
   if (stage === "gate" || !info)
     return (
       <Gate
+        notice={notice}
         onEnter={async () => {
           const d = await load();
           setStage(d ? (d.me.onboarded ? "game" : "intro") : "gate");

@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 import pg from "pg";
+import { T } from "../../src/i18n/tn.ts"; // same strings the player sees
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.SWY_PLAYWRIGHT_MODULE || "playwright");
@@ -40,13 +41,13 @@ async function waitFor(fn, label, timeout=15000) {
 async function state(ctx){const r=await ctx.request.get(base+"/api/world/midnight");assert.equal(r.status(),200);return r.json();}
 async function me(ctx){const r=await ctx.request.get(base+"/api/me");assert.equal(r.status(),200);return r.json();}
 const pos = async ctx => (await me(ctx)).position;
-const getTarget = async page => Number(await page.getByLabel("Shared countdown").getAttribute("data-event-at"));
+const getTarget = async page => Number(await page.getByLabel(T.midnight.countdown).getAttribute("data-event-at"));
 async function login(ctx, page, code) {
   await page.goto(base);
-  await page.getByLabel("Your invitation").fill(code);
-  await page.getByRole("button",{name:"Open the gate"}).click();
+  await page.getByLabel(T.gate.label).fill(code);
+  await page.getByRole("button",{name:T.gate.open}).click();
   await page.locator("canvas").waitFor({timeout:30000});
-  await page.getByRole("button",{name:"Menu"}).waitFor();
+  await page.getByRole("button",{name:T.menu.label}).waitFor();
 }
 async function moveTo(page, ctx, axis, target) {
   // Walk via real keyboard controls; stop based on the actual synced position.
@@ -74,7 +75,7 @@ try {
   await db.query("insert into presence(player_id,x,y,dir) values(17,472,600,'up'),(29,488,608,'up')");
   await db.query("insert into world_state(key,value) values('existing-progress','{\"tree\":3}')");
   await db.query("insert into journal_entries(author_id,title,body) values(29,'Prior memory','Kept intact')");
-  const before=(await db.query("select * from world_state")).rows;
+  const before=(await db.query("select * from world_state where key not like 'm0072:%' order by key")).rows;
   await launch(true);
   assert.equal((await fetch(base+"/api/world/midnight")).status,401);
   browser=await chromium.launch({headless:true, executablePath:process.env.SWY_CHROMIUM_PATH||undefined,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
@@ -85,7 +86,7 @@ try {
   const hp=await h.newPage(), gp=await g.newPage();
   await login(h,hp,codes[0]); await login(g,gp,codes[1]);
   assert.equal((await me(h)).me.id,17);assert.equal((await me(g)).me.id,29);
-  await hp.getByRole("button",{name:"Start rehearsal"}).waitFor();
+  await hp.getByRole("button",{name:T.midnight.start}).waitFor();
   await waitFor(async()=> (await state(g)).mode==="rehearsal","guest rehearsal mode");
   assert.equal((await g.request.post(base+"/api/world/midnight",{data:{action:"start"}})).status(),403);
   pass("independent authenticated browser sessions; unauthorized and guest-start rejected");
@@ -95,46 +96,46 @@ try {
   await waitFor(async()=> (await pos(h)).y<old-8,"host keyboard movement");
   const seen=await gp.waitForResponse(r=>r.url().endsWith("/api/world/sync")&&r.ok(),{timeout:10000});
   assert.equal((await seen.json()).partner.name,"Test Host");
-  await hp.getByRole("button",{name:"Menu"}).click();await hp.getByRole("button",{name:/Shared journal/}).click();
-  await hp.getByPlaceholder("A title for this memory").fill("M007 browser test");await hp.getByPlaceholder("What do you want to remember?").fill("Journal fixture");
-  await hp.getByRole("button",{name:"Save to our journal"}).click();await hp.getByText("M007 browser test",{exact:true}).waitFor();await hp.getByRole("button",{name:"✕"}).click();
-  await gp.getByRole("button",{name:"Menu"}).click();await gp.getByRole("button",{name:/Shared journal/}).click();
-  await gp.getByText("M007 browser test",{exact:true}).waitFor();await gp.getByText("Prior memory",{exact:true}).waitFor();await gp.getByRole("button",{name:"✕"}).click();
+  await hp.getByRole("button",{name:T.menu.label}).click();await hp.getByRole("button",{name:T.menu.journal}).click();
+  await hp.getByPlaceholder(T.journal.titlePh).fill("M007 browser test");await hp.getByPlaceholder(T.journal.bodyPh).fill("Journal fixture");
+  await hp.getByRole("button",{name:T.journal.save}).click();await hp.getByText("M007 browser test",{exact:true}).waitFor();await hp.getByRole("button",{name:T.journal.close}).click();
+  await gp.getByRole("button",{name:T.menu.label}).click();await gp.getByRole("button",{name:T.menu.journal}).click();
+  await gp.getByText("M007 browser test",{exact:true}).waitFor();await gp.getByText("Prior memory",{exact:true}).waitFor();await gp.getByRole("button",{name:T.journal.close}).click();
   pass("browser keyboard movement synced to guest; Journal saved and visible in guest session");
-  await hp.getByRole("button",{name:"Start rehearsal"}).click();
-  await hp.getByLabel("Shared countdown").waitFor();await gp.getByLabel("Shared countdown").waitFor();
+  await hp.getByRole("button",{name:T.midnight.start}).click();
+  await hp.getByLabel(T.midnight.countdown).waitFor();await gp.getByLabel(T.midnight.countdown).waitFor();
   const at=await getTarget(hp); assert.equal(await getTarget(gp),at); assert.equal((await state(h)).realAt,Date.parse("2026-12-31T23:00:00Z"));
   assert(Math.abs((await state(h)).serverNow+60000-at)<5000);
   assert.equal((await h.request.post(base+"/api/world/midnight",{data:{action:"start"}})).status(),200);
   assert.equal((await state(h)).eventAt,at);
-  await hp.getByRole("button",{name:"Light my half"}).click();await waitFor(async()=>(await state(h)).lit.host,"host lantern");
-  await gp.getByRole("button",{name:"Light my half"}).click();await waitFor(async()=>(await state(g)).lit.guest,"guest lantern");
+  await hp.getByRole("button",{name:T.midnight.light}).click();await waitFor(async()=>(await state(h)).lit.host,"host lantern");
+  await gp.getByRole("button",{name:T.midnight.light}).click();await waitFor(async()=>(await state(g)).lit.guest,"guest lantern");
   pass("same 60-second target despite skewed guest clock; start idempotent; both bridge lantern halves lit");
   // Both walk around the fountain using keyboard controls, including the narrow guest viewport.
   await moveTo(hp,h,"y",460);await moveTo(hp,h,"x",440);await moveTo(hp,h,"y",312);await moveTo(hp,h,"x",472);await moveTo(hp,h,"y",150);
-  await hp.getByText("Stay together and watch the sky.").waitFor();
+  await hp.getByText(T.midnight.hill).waitFor();
   await moveTo(gp,g,"y",460);await moveTo(gp,g,"x",440);await moveTo(gp,g,"y",312);await moveTo(gp,g,"x",472);await moveTo(gp,g,"y",150);
-  await gp.getByText("Stay together and watch the sky.").waitFor();
+  await gp.getByText(T.midnight.hill).waitFor();
   pass("both navigated bridge to Midnight Hill using actual movement and collision");
-  await hp.reload();await hp.getByLabel("Shared countdown").waitFor();assert.equal(await getTarget(hp),at);
+  await hp.reload();await hp.getByLabel(T.midnight.countdown).waitFor();assert.equal(await getTarget(hp),at);
   await g.setOffline(true);await sleep(1500);await g.setOffline(false);
   await waitFor(async()=> (await state(g)).eventAt===at,"reconnect same target");
   pass("refresh and temporary guest network loss keep original target");
   if(process.env.SWY_SCREENSHOT_DIR){await hp.screenshot({path:process.env.SWY_SCREENSHOT_DIR+"/countdown.png"});await gp.screenshot({path:process.env.SWY_SCREENSHOT_DIR+"/mobile-countdown.png"});}
   assert((await gp.locator(".midnight-hud").boundingBox()).width<=390);
-  await Promise.all([hp.getByRole("dialog",{name:"Midnight finale"}).waitFor({timeout:70000}),gp.getByRole("dialog",{name:"Midnight finale"}).waitFor({timeout:70000})]);
-  await Promise.all([hp.getByText("Happy New Year!",{exact:true}).last().waitFor(),gp.getByText("Happy New Year!",{exact:true}).last().waitFor()]);
+  await Promise.all([hp.getByRole("dialog",{name:T.midnight.dialog}).waitFor({timeout:70000}),gp.getByRole("dialog",{name:T.midnight.dialog}).waitFor({timeout:70000})]);
+  await Promise.all([hp.getByText(T.midnight.done,{exact:true}).last().waitFor(),gp.getByText(T.midnight.done,{exact:true}).last().waitFor()]);
   assert.equal((await state(h)).eventAt,at);assert.equal((await state(g)).eventAt,at);
   if(process.env.SWY_SCREENSHOT_DIR){await hp.screenshot({path:process.env.SWY_SCREENSHOT_DIR+"/reveal.png"});await gp.screenshot({path:process.env.SWY_SCREENSHOT_DIR+"/mobile-reveal.png"});}
   pass("both browser sessions see shared reveal; narrow HUD fits viewport");
-  await hp.getByRole("button",{name:"Back to the island"}).waitFor({timeout:25000});await hp.getByRole("button",{name:"Back to the island"}).click();
-  await gp.getByRole("button",{name:"Back to the island"}).waitFor();await gp.getByRole("button",{name:"Back to the island"}).click();
-  await gp.reload();await gp.getByRole("dialog",{name:"Midnight finale"}).waitFor();
-  await gp.getByRole("button",{name:"Replay",exact:true}).click();
+  await hp.getByRole("button",{name:T.midnight.back}).waitFor({timeout:25000});await hp.getByRole("button",{name:T.midnight.back}).click();
+  await gp.getByRole("button",{name:T.midnight.back}).waitFor();await gp.getByRole("button",{name:T.midnight.back}).click();
+  await gp.reload();await gp.getByRole("dialog",{name:T.midnight.dialog}).waitFor();
+  await gp.getByRole("button",{name:T.midnight.again,exact:true}).click();
   await waitFor(async()=> (await gp.getByRole("dialog").getAttribute("data-phase"))==="quiet","local replay");
-  assert.equal(await hp.getByRole("dialog",{name:"Midnight finale"}).count(),0);
+  assert.equal(await hp.getByRole("dialog",{name:T.midnight.dialog}).count(),0);
   assert.equal((await state(g)).eventAt,at);
-  assert.deepEqual((await db.query("select * from world_state")).rows,before);
+  assert.deepEqual((await db.query("select * from world_state where key not like 'm0072:%' order by key")).rows,before);
   assert.equal((await db.query("select count(*)::int as n from journal_entries")).rows[0].n,2);
   pass("late refresh shows memory; replay is local only; no rehearsal world-state writes; journal retained");
   await browser.close();browser=undefined;await shutdown();
