@@ -1,4 +1,5 @@
 import type { Appearance } from "@/db/schema";
+import type { CoopSnapshot } from "@/lib/coop-server";
 
 export type Dir = "up" | "down" | "left" | "right";
 
@@ -43,6 +44,9 @@ export class GameBridge {
   galleryUnlocked = false;
   galleryCardOpen = false;
 
+  /** Latest co-op snapshot from the server (garden stage, coffee, question). */
+  coop: CoopSnapshot | null = null;
+
   /** Registered by the scene */
   scene: {
     showBubble(mine: boolean, text: string): void;
@@ -53,6 +57,7 @@ export class GameBridge {
     canInteract(): boolean;
     nearPartner(): boolean;
     teleport(x: number, y: number, dir: Dir): void;
+    coopFx(kind: "garden" | "coffee", stage: number): void;
   } | null = null;
 
   /** Registered by React */

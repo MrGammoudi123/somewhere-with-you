@@ -80,6 +80,18 @@ canvas { image-rendering: pixelated; image-rendering: crisp-edges; display: bloc
 .input:focus { border-color: #ff8fb8; box-shadow: 0 0 0 3px rgba(255, 143, 184, 0.25); }
 .input::placeholder { color: rgba(255, 255, 255, 0.45); }
 
+/* M008 HUD polish: gentle pop-in for toasts and consent cards; co-op cards glow softly. */
+@keyframes toast-in {
+  from { opacity: 0; transform: translate(-50%, 8px) scale(0.96); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+.toast-pop { animation: toast-in 0.28s ease-out both; }
+.coop-card { box-shadow: 0 10px 30px rgba(8, 4, 30, 0.4), inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+.btn { touch-action: manipulation; }
+@media (prefers-reduced-motion: reduce) {
+  .toast-pop, .zone-banner, .fadeup { animation: none; }
+}
+
 /* M007 pixel lantern reveal; no external artwork or private content. */
 .midnight-lantern { color: #ffcf75; font-size: 30px; text-shadow: 0 0 14px #ffb74f; }
 @media (max-width: 420px) { .midnight-hud { top: 6.2rem; } }

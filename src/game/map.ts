@@ -4,6 +4,8 @@
  * with the server later (authoritative collision).
  */
 
+import { T } from "@/lib/i18n";
+
 export const TILE = 16;
 export const MAP_W = 60;
 export const MAP_H = 44;
@@ -51,14 +53,14 @@ export type Zone = {
 };
 
 export const ZONES: Zone[] = [
-  { id: "arrival", name: "The Arrival Bridge", blurb: "Where every story here begins.", x0: 24, y0: 31, x1: 35, y1: 43 },
-  { id: "plaza", name: "Central Plaza", blurb: "Every path leads back here.", x0: 21, y0: 18, x1: 38, y1: 30 },
-  { id: "cafe", name: "The Midnight Café", blurb: "Two chairs, two cups, endless questions.", x0: 4, y0: 17, x1: 19, y1: 28 },
-  { id: "cinema", name: "Private Cinema", blurb: "Press play at the same moment.", x0: 40, y0: 17, x1: 56, y1: 28 },
-  { id: "garden", name: "Secret Garden", blurb: "Something is hidden among the flowers.", x0: 3, y0: 3, x1: 19, y1: 14 },
-  { id: "home", name: "Our Home", blurb: "A place that is already ours.", x0: 40, y0: 3, x1: 56, y1: 14 },
-  { id: "gallery", name: "Castle Library", blurb: "Three memories, waiting to be filled.", x0: 64, y0: 0, x1: 80, y1: 12 },
-  { id: "hill", name: "Midnight Hill", blurb: "Where the year ends and another begins.", x0: 22, y0: 1, x1: 37, y1: 12 },
+  { id: "arrival", name: T.zones.arrival.name, blurb: T.zones.arrival.blurb, x0: 24, y0: 31, x1: 35, y1: 43 },
+  { id: "plaza", name: T.zones.plaza.name, blurb: T.zones.plaza.blurb, x0: 21, y0: 18, x1: 38, y1: 30 },
+  { id: "cafe", name: T.zones.cafe.name, blurb: T.zones.cafe.blurb, x0: 4, y0: 17, x1: 19, y1: 28 },
+  { id: "cinema", name: T.zones.cinema.name, blurb: T.zones.cinema.blurb, x0: 40, y0: 17, x1: 56, y1: 28 },
+  { id: "garden", name: T.zones.garden.name, blurb: T.zones.garden.blurb, x0: 3, y0: 3, x1: 19, y1: 14 },
+  { id: "home", name: T.zones.home.name, blurb: T.zones.home.blurb, x0: 40, y0: 3, x1: 56, y1: 14 },
+  { id: "gallery", name: T.zones.gallery.name, blurb: T.zones.gallery.blurb, x0: 64, y0: 0, x1: 80, y1: 12 },
+  { id: "hill", name: T.zones.hill.name, blurb: T.zones.hill.blurb, x0: 22, y0: 1, x1: 37, y1: 12 },
 ];
 
 export const SPAWNS = {
@@ -67,6 +69,9 @@ export const SPAWNS = {
 };
 
 export const HILL_SUMMIT = { tx: 29.5, ty: 4.5 };
+
+/** Trunk tile of the shared Secret Garden tree (solid; the canopy is drawn above it). */
+export const GARDEN_TREE_TILE = { tx: 8, ty: 12 };
 
 export type WorldMap = {
   ground: TileKind[][];
@@ -217,6 +222,9 @@ export function buildMap(): WorldMap {
     const y = 41 + Math.floor(hash2(x, 2) * 2);
     if (!solid[y][x] && g[y][x] === "grass" && !(x > 24 && x < 35)) add({ kind: "rock", tx: x, ty: y, w: 1, h: 1 });
   }
+
+  // the shared garden tree trunk blocks its own tile
+  solid[GARDEN_TREE_TILE.ty][GARDEN_TREE_TILE.tx] = true;
 
   // keep the spawn plaza open
   return { ground: g, objects, solid };

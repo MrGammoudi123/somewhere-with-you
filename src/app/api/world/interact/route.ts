@@ -13,7 +13,7 @@ export async function POST(req: Request) {
   const me = await getMe();
   if (!me) return Response.json({ error: "unauthorized" }, { status: 401 });
   const partner = await getPartner(me);
-  if (!partner) return Response.json({ error: "no partner" }, { status: 400 });
+  if (!partner) return Response.json({ error: "Mafamech partner m3ak tawa." }, { status: 400 });
   const b = (await req.json().catch(() => ({}))) as Body;
   const fresh = new Date(Date.now() - INTERACT_TTL_MS);
 
@@ -22,15 +22,15 @@ export async function POST(req: Request) {
     const [mine] = await db.select().from(presence).where(eq(presence.playerId, me.id)).limit(1);
     const [theirs] = await db.select().from(presence).where(eq(presence.playerId, partner.id)).limit(1);
     if (!mine || !theirs || Date.now() - theirs.updatedAt.getTime() > PARTNER_TIMEOUT_MS)
-      return Response.json({ error: `${partner.name} is not here right now.` }, { status: 409 });
+      return Response.json({ error: `${partner.name} mouch hna tawa.` }, { status: 409 });
     if (Math.hypot(mine.x - theirs.x, mine.y - theirs.y) > INTERACT_RANGE)
-      return Response.json({ error: "Walk closer first." }, { status: 409 });
+      return Response.json({ error: "Waslou 9rib chwaya." }, { status: 409 });
     const pending = await db
       .select({ id: interactions.id })
       .from(interactions)
       .where(and(eq(interactions.status, "pending"), gte(interactions.createdAt, fresh)))
       .limit(1);
-    if (pending.length) return Response.json({ error: "Something is already waiting for an answer." }, { status: 409 });
+    if (pending.length) return Response.json({ error: "Fama haja mestenya jawab 9bal." }, { status: 409 });
     const [row] = await db.insert(interactions).values({ kind: b.kind, fromId: me.id, toId: partner.id }).returning();
     return Response.json({ ok: true, id: row.id });
   }
@@ -38,7 +38,7 @@ export async function POST(req: Request) {
   if (b.action === "respond" && typeof b.id === "number") {
     const [ix] = await db.select().from(interactions).where(eq(interactions.id, b.id)).limit(1);
     if (!ix || ix.toId !== me.id || ix.status !== "pending" || ix.createdAt < fresh)
-      return Response.json({ error: "expired" }, { status: 409 });
+      return Response.json({ error: "El talab ma ba9ech sa7i7." }, { status: 409 });
     let anchorX: number | null = null;
     let anchorY: number | null = null;
     if (b.accept) {

@@ -1,11 +1,13 @@
+import { T } from "@/lib/i18n";
+
 // Shared geometry: the gallery is a separate, disjoint coordinate region, not an extension of the island.
 export const GALLERY = { x: 1024, y: 0, w: 272, h: 208 } as const;
 export const GALLERY_DOOR = { x: 568, y: 120 } as const;
 export const GALLERY_EXIT = { x: GALLERY.x + 136, y: 184 } as const;
 export const GALLERY_FRAMES = [
-  { id: "library", title: "Our Library", x: GALLERY.x + 52, y: 76 },
-  { id: "pizza", title: "Our Pizza Recipe", x: GALLERY.x + 136, y: 76 },
-  { id: "months", title: "Five Months, Five Years", x: GALLERY.x + 220, y: 76 },
+  { id: "library", title: T.gallery.frames.library.title, x: GALLERY.x + 52, y: 76 },
+  { id: "pizza", title: T.gallery.frames.pizza.title, x: GALLERY.x + 136, y: 76 },
+  { id: "months", title: T.gallery.frames.months.title, x: GALLERY.x + 220, y: 76 },
 ] as const;
 export type FrameId = typeof GALLERY_FRAMES[number]["id"];
 export type GalleryAction = "enter" | "exit" | FrameId;
