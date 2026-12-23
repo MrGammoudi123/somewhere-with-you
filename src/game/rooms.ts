@@ -7,11 +7,12 @@ import { GALLERY, GALLERY_DOOR, GALLERY_EXIT, GALLERY_FRAMES, galleryCollides, g
 import { buildMap, collides, MAP_H, MAP_W, TILE, type WorldMap } from "./map";
 
 export type Point = { x: number; y: number };
-export type RoomId = "gallery" | "cafe-in" | "home-in" | "vista";
+export type RoomId = "gallery" | "cafe-in" | "home-in" | "cinema-in" | "vista";
 export type SpotId =
   | "station-a" | "station-b" | "deck" // café
   | "decor" | "fire" | "vase" // home
-  | "tree" | "cinema" // island
+  | "tree" // island
+  | "films" | "popcorn" // cinema
   | "book" | "library" | "pizza" | "months"; // castle library
 export type Seat = { id: string; x: number; y: number; dir: Dir; stand: Point };
 export type Action =
@@ -34,7 +35,16 @@ export type Room = {
 
 const seat = (ox: number, id: string, x: number, y: number, dir: Dir, dy = 14): Seat => ({ id, x: ox + x, y, dir, stand: { x: ox + x, y: y + dy } });
 
-const CX = 2048, HX = 3200, VX = 4400;
+const CX = 2048, HX = 3200, VX = 4400, MX = 5600;
+
+/** The cinema screen, local to the room: the video is laid exactly over this rectangle. */
+export const CINEMA_SCREEN = { x: 64, y: 18, w: 192, h: 108 } as const;
+/** Front row (the love sofa and two armchairs), then the back row. All face the screen. */
+export const CINEMA_ROWS = { front: 182, back: 214 } as const;
+/** The two places on the love sofa, so each of them has a side. */
+export const LOVE_SEATS = { host: "m-love-l", guest: "m-love-r" } as const;
+const front = (id: string, x: number) => seat(MX, id, x, CINEMA_ROWS.front, "up");
+const back = (id: string, x: number) => seat(MX, id, x, CINEMA_ROWS.back, "up");
 
 export const ROOMS: Record<RoomId, Room> = {
   gallery: {
@@ -79,6 +89,22 @@ export const ROOMS: Record<RoomId, Room> = {
       { id: "vase", x: HX + 218, y: 168, r: 22 },
     ],
   },
+  "cinema-in": {
+    id: "cinema-in", x: MX, y: 0, w: 320, h: 240,
+    // The exit prompt waits until you actually walk back to the door.
+    door: { x: 760, y: 378 }, doorR: 20, exit: { x: MX + 160, y: 224 }, exitR: 12, spawnGap: 12,
+    walk: [[10, 150, 310, 232]],
+    // screen wall is out of reach, so nobody ever stands in front of the film
+    solids: [[135, 174, 185, 188], [94, 174, 112, 188], [208, 174, 226, 188], [80, 206, 130, 218], [190, 206, 240, 218], [268, 150, 304, 194], [12, 150, 48, 190]],
+    seats: [
+      front("m-love-l", 149), front("m-love-r", 171), front("m-arm-l", 103), front("m-arm-r", 217),
+      back("m-back-1", 92), back("m-back-2", 118), back("m-back-3", 202), back("m-back-4", 228),
+    ],
+    spots: [
+      { id: "films", x: MX + 56, y: 180, r: 18 },
+      { id: "popcorn", x: MX + 260, y: 186, r: 18 },
+    ],
+  },
   vista: {
     id: "vista", x: VX, y: 0, w: 480, h: 448,
     door: { x: 784, y: 612 }, doorR: 26, exit: { x: VX + 240, y: 442 }, exitR: 13, spawnGap: 10,
@@ -94,7 +120,6 @@ export const ROOM_IDS = Object.keys(ROOMS) as RoomId[];
 export const TREE_PLOT = { x: 240, y: 144 } as const;
 const ISLAND_SPOTS: Spot[] = [
   { id: "tree", x: 240, y: 154, r: 30 },
-  { id: "cinema", x: 760, y: 378, r: 20 },
 ];
 
 let cached: WorldMap | null = null;
@@ -157,6 +182,30 @@ export function pairAnchor(p: Point, gap = 10): Point {
       if ((roomAt(q)?.id ?? null) === home && fits(q)) return q;
     }
   return { x: Math.round(p.x), y: Math.round(p.y) };
+}
+
+/**
+ * A short stroll through the cinema to a seat: along the lanes between the rows, never through
+ * furniture. The last step (stand → seat) is the sit itself. Null if nothing clear was found.
+ */
+export function pathToSeat(from: Point, seat: Seat): Point[] | null {
+  const { x: ox, y: oy } = ROOMS["cinema-in"], { stand } = seat;
+  const lane = oy + 198, gaps = [ox + 160, ox + 124, ox + 196];
+  // The server checks every synced position, so keep a 1 px margin from furniture.
+  const tight = (p: Point) => blocked(p) || (Math.hypot(p.x - from.x, p.y - from.y) > 3 && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => blocked({ x: p.x + dx, y: p.y + dy })));
+  const clear = (a: Point, b: Point) => {
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y));
+    for (let i = 1; i <= n; i++) if (tight({ x: a.x + ((b.x - a.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n })) return false;
+    return true;
+  };
+  const candidates: Point[][] = [
+    [stand],
+    [{ x: from.x, y: lane }, { x: stand.x, y: lane }, stand],
+    ...gaps.map((x) => [{ x, y: from.y }, { x, y: lane }, { x: stand.x, y: lane }, stand]),
+    ...gaps.map((x) => [{ x, y: from.y }, { x, y: stand.y }, stand]),
+    [{ x: from.x, y: lane }, { x: ox + 160, y: lane }, { x: ox + 160, y: stand.y }, stand],
+  ];
+  return candidates.find((path) => path.every((p, i) => clear(i ? path[i - 1] : from, p))) ?? null;
 }
 
 const near = (a: Point, b: Point, d: number) => Math.hypot(a.x - b.x, a.y - b.y) <= d;

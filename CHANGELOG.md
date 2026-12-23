@@ -1,5 +1,12 @@
 # Changelog
 
+## M007.3 — Our Midnight Cinema (23 December 2026)
+
+- Added the pixel-art cinema, shared film shelf, original two-minute test film, curtain opening and seating.
+- Added server-authoritative playback, command deduplication, stale-command checks, reconnect, drift correction and per-device sound.
+- No database migration. Existing game interactions and midnight event preserved.
+- Local production and two-browser cinema tests passed. External YouTube playback remains to be verified.
+
 ## M007.2 — Personal World & Creative Experience (23 December 2026)
 
 ### Added

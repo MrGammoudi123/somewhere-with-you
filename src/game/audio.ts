@@ -27,6 +27,7 @@ class Audio {
   private beat = 0;
   private amb: Ambience = "none";
   private ambStop: (() => void) | null = null;
+  private ducked = false;
 
   load() {
     this.music = store("swy-music") === "1";
@@ -54,6 +55,12 @@ class Audio {
   dispose() {
     this.stopMusic(); this.ambStop?.(); this.ambStop = null; this.amb = "none";
     void this.ctx?.close(); this.ctx = null;
+  }
+  /** Keeps the island's music out of the way of a film. */
+  duck(on: boolean) {
+    if (on === this.ducked) return;
+    this.ducked = on;
+    if (this.ctx && this.timer) this.musicBus.gain.setTargetAtTime(on ? 0 : 0.5, this.ctx.currentTime, 0.5);
   }
   setMusic(on: boolean) { this.music = on; store("swy-music", on ? "1" : "0"); this.unlock(); if (on) this.startMusic(); else this.stopMusic(); }
   setSfx(on: boolean) { this.sfxOn = on; store("swy-sfx", on ? "1" : "0"); if (on) { this.unlock(); this.play("pop"); } }
@@ -95,7 +102,7 @@ class Audio {
   private startMusic() {
     if (this.timer || !this.ctx) return;
     this.next = this.ctx.currentTime + 0.1;
-    this.musicBus.gain.cancelScheduledValues(0); this.musicBus.gain.setTargetAtTime(0.5, this.ctx.currentTime, 1.2);
+    this.musicBus.gain.cancelScheduledValues(0); this.musicBus.gain.setTargetAtTime(this.ducked ? 0 : 0.5, this.ctx.currentTime, 1.2);
     this.timer = setInterval(() => this.schedule(), 250);
   }
   private stopMusic() {
