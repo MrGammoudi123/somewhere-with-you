@@ -73,6 +73,14 @@ Café activities, the furnished home and cinema are later work. This repo hosts 
 - [x] Local production build, 21 unit tests, invitation regression and two-session browser rehearsal passed ([evidence](M007_TEST_RESULTS.md))
 - [ ] Owner approval of real message; optional original music; real-device/cross-network and live Arena verification
 
+### M007.1 — Castle Library / Memory Gallery 🟡 **← private review pending**
+- [x] Server-gated keepsake key and castle door east of Midnight Hill; either player can enter independently
+- [x] Shared pixel-art library with local-only frame cards, keyboard/touch controls and return arch
+- [x] Three neutral placeholders: Our Library, Our Pizza Recipe, Five Months, Five Years
+- [x] Existing presence coordinates; no schema change or private content import
+- [ ] Owner approval of photos, captions and final midnight message; physical devices and live Arena QA
+- [Local Windows rehearsal](M007_1_MEMORY_GALLERY.md) · [Observed test results](M007_1_TEST_RESULTS.md)
+
 ### M008 — QA (Dec 29) ⬜  · M009 — Release candidate (Dec 30) ⬜  · M010 — Launch (Dec 31) ⬜
 See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 

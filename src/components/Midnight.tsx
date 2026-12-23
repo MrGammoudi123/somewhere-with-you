@@ -66,8 +66,11 @@ export default function Midnight({ role, zone, bridge }: { role: Role; zone: str
   const nightfall = at !== null && at - now <= 60_000;
   const lanternCelebration = (confirmed && elapsed >= 1500) || (replayAt !== null && playback >= 1500);
   useEffect(() => {
-    if (bridge.current && sample) bridge.current.midnight = { lit: sample.lit, celebration: lanternCelebration, nightfall };
-  }, [bridge, sample, lanternCelebration, nightfall]);
+    if (bridge.current && sample) {
+      bridge.current.midnight = { lit: sample.lit, celebration: lanternCelebration, nightfall };
+      bridge.current.galleryUnlocked = confirmed;
+    }
+  }, [bridge, sample, lanternCelebration, nightfall, confirmed]);
 
   async function action(action: "light" | "start") {
     setBusy(true); setError("");
@@ -106,7 +109,7 @@ export default function Midnight({ role, zone, bridge }: { role: Role; zone: str
           <h2 className="text-3xl font-black">Happy New Year!</h2>
           <p className="mt-3 text-sm">A new year begins, here together.</p>
           <p className="mt-3 text-xs text-amber-200">Private message placeholder · awaiting approval</p>
-          <p className="mt-4 text-sm">✦ A keepsake key for the year ahead ✦</p>
+          <p className="mt-4 text-sm">✦ A keepsake key for the Castle Library ✦</p>
         </>}
         {playback >= SHOW_MS && <div className="mt-5 flex flex-wrap justify-center gap-2"><button className="btn" onClick={replay}>Replay</button><button className="btn btn-primary" onClick={close}>Back to the island</button></div>}
         {playback < SHOW_MS && <button className="btn mt-4 !py-1" onClick={close}>Return to island</button>}

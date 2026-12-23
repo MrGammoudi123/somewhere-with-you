@@ -89,5 +89,6 @@ output directory) and `SWY_TEST_PORT` allow reuse of local QA tooling.
 
 No new schema, no new account, no personal message committed, no home/café/
 cinema expansion, no deployment. Sound/music and actual housing unlock are
-not included (the keepsake key is symbolic). Actual Arena, real-device
+not included (no house unlock). M007.1 connects the keepsake key to the
+[Castle Library](M007_1_MEMORY_GALLERY.md), not the home. Actual Arena, real-device
 touch/performance and cross-network testing are separate checks.
