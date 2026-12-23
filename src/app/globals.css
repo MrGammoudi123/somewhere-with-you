@@ -79,3 +79,7 @@ canvas { image-rendering: pixelated; image-rendering: crisp-edges; display: bloc
 }
 .input:focus { border-color: #ff8fb8; box-shadow: 0 0 0 3px rgba(255, 143, 184, 0.25); }
 .input::placeholder { color: rgba(255, 255, 255, 0.45); }
+
+/* M007 pixel lantern reveal; no external artwork or private content. */
+.midnight-lantern { color: #ffcf75; font-size: 30px; text-shadow: 0 0 14px #ffb74f; }
+@media (max-width: 420px) { .midnight-hud { top: 6.2rem; } }

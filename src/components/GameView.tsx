@@ -5,6 +5,10 @@ import { GameBridge } from "@/game/bridge";
 import { NetClient, type ChatMsg, type Prompt } from "@/game/net";
 import { ZONES } from "@/game/map";
 import Journal from "./Journal";
+import Midnight from "./Midnight";
+import MemoryGallery from "./MemoryGallery";
+import { GALLERY_DOOR, inGallery } from "@/game/gallery";
+import type { MidnightState } from "@/lib/midnight";
 
 export type Info = {
   me: { id: number; role: "host" | "guest"; name: string; appearance: Appearance; onboarded: boolean };
@@ -44,6 +48,7 @@ function Joystick({ onMove }: { onMove: (x: number, y: number) => void }) {
   return (
     <div
       ref={base}
+      aria-label="Movement joystick"
       className="glass relative h-32 w-32 touch-none select-none rounded-full"
       onPointerDown={(e) => {
         active.current = e.pointerId;
@@ -95,7 +100,7 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
     let disposed = false;
     let game: { destroy(removeCanvas: boolean): void } | null = null;
     const pos = info.position ?? { x: 29.5 * 16, y: 33 * 16, dir: "down" as const };
-    const b = new GameBridge(info.me, pos, "arrival");
+    const b = new GameBridge(info.me, pos, inGallery(pos) ? "gallery" : "arrival");
     bridge.current = b;
     let counter = 0;
     b.onZone = (id) => setZone({ id, n: ++counter });
@@ -108,6 +113,17 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
     });
     net.current = n;
     (async () => {
+      // A saved gallery position is restored only after checking this server run's event.
+      if (inGallery(pos)) {
+        let allowed = false;
+        try {
+          const r = await fetch("/api/world/midnight", {cache:"no-store"});
+          const state: MidnightState = await r.json();
+          allowed = r.ok && state.eventAt !== null && state.serverNow >= state.eventAt;
+        } catch { /* fail closed */ }
+        if (!allowed) b.local = {...GALLERY_DOOR, dir:"down", zone:"hill", moving:false, pose:"none"};
+        b.galleryUnlocked=allowed;
+      }
       const { createGame } = await import("@/game/createGame");
       if (disposed || !host.current) return;
       game = createGame(host.current, b);
@@ -277,6 +293,8 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
         </form>
       </div>
 
+      <MemoryGallery zone={zone?.id ?? "arrival"} bridge={bridge} touch={touch} />
+      <Midnight role={info.me.role} zone={zone?.id ?? "arrival"} bridge={bridge} />
       {journal && <Journal onClose={() => setJournal(false)} />}
     </div>
   );

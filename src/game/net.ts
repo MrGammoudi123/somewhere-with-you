@@ -1,4 +1,4 @@
-import type { GameBridge, PartnerState } from "./bridge";
+import type { Dir, GameBridge, PartnerState } from "./bridge";
 
 export type ChatMsg = { id: number; mine: boolean; text: string; at: number };
 export type Prompt = { id: number; kind: "hug" | "hands"; from: string };
@@ -75,8 +75,11 @@ export class NetClient {
       if (emote) this.pendingEmote = emote;
       throw new Error(String(res.status));
     }
-    const d = (await res.json()) as { t: number; partner: PartnerState | null; messages: ChatMsg[]; interactions: Ix[] };
+    const d = (await res.json()) as { t: number; partner: PartnerState | null; messages: ChatMsg[]; interactions: Ix[]; correction?: { x: number; y: number; dir: Dir } | null };
     this.bridge.partner = d.partner;
+    // A stale response from the previous room must not yank a player back after a transition.
+    if (d.correction && this.bridge.local.zone === l.zone)
+      this.bridge.scene?.teleport(d.correction.x, d.correction.y, d.correction.dir);
 
     if (d.messages.length) {
       this.sinceMsg = d.messages[d.messages.length - 1].id;

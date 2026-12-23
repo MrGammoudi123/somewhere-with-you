@@ -36,6 +36,12 @@ export class GameBridge {
   partner: PartnerState | null = null;
   joystick = { x: 0, y: 0 };
   hourOverride: number | null = null;
+  midnight: { lit: { host: boolean; guest: boolean }; celebration: boolean; nightfall: boolean } = {
+    lit: { host: false, guest: false }, celebration: false, nightfall: false,
+  };
+
+  galleryUnlocked = false;
+  galleryCardOpen = false;
 
   /** Registered by the scene */
   scene: {
@@ -46,6 +52,7 @@ export class GameBridge {
     localEmote(emote: string): void;
     canInteract(): boolean;
     nearPartner(): boolean;
+    teleport(x: number, y: number, dir: Dir): void;
   } | null = null;
 
   /** Registered by React */
