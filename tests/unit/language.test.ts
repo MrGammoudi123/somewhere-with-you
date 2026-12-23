@@ -15,8 +15,10 @@ describe("Tunisian strings", () => {
   it("keeps the system and consent actions English, with Tunisian world text", () => {
     expect(T.menu.journal).toBe("Shared journal"); expect(T.menu.look).toBe("Change my look");
     expect(T.menu.chatOn).toBe("Chat history"); expect(T.menu.leave).toBe("Leave for now");
-    expect(T.actions.hug).toBe("Hug"); expect(T.actions.hands).toBe("Hold hands");
-    expect(T.actions.dance).toBe("Dance"); expect(T.actions.flower).toBe("Flower");
+    expect(T.actions.hug).toBe("Hug"); expect(T.actions.hands).toBe("Hold Hands");
+    // Names chosen by the owner for M007.4.
+    expect(T.actions.dance).toBe("Slow Dance"); expect(T.actions.flower).toBe("Give a Flower");
+    expect([T.actions.kiss, T.actions.laugh, T.actions.comfort, T.actions.five]).toEqual(["Kiss", "Laugh Together", "Comfort", "High Five"]);
     expect(T.midnight.start).toBe("Start rehearsal");
     expect(T.zones.plaza.blurb).toContain("Kol thneya");
   });

@@ -40,6 +40,17 @@ const ART = {
   drop: ["....B.....", "....B.....", "...BBB....", "...BBB....", "..BBBBB...", "..BWBBB...", ".BWBBBBB..", ".BBBBBBB..", "..BBBBB...", ".........."],
   cards: ["..WWWWWW..", "..WVVVVW..", "PPWVWWVW..", "PRWVWVVW..", "PRWVVWVW..", "PRWVVVVW..", "PRWVWVVW..", "PPWVVVVW..", "PPWWWWWW..", ".PPPPP...."],
   star: ["....Y.....", "....Y.....", "...YYY....", "YYYYYYYYY.", ".YYWYWYY..", "..YYYYY...", "..YYYYY...", ".YYY.YYY..", ".Y.....Y..", ".........."],
+  // reactions
+  react: [".RR....RR.", "RPPR..RRRR", "RPRRRRRRRR", "RRKRRRRKRR", "RRKRRRRKRR", ".RRRRRRRR.", "..RKRRKR..", "...RKKR...", "....RR....", ".........."],
+  kiss: ["..........", "..RR..RR..", ".RRRRRRRR.", "RRPPRRPPRR", "RKKKKKKKKR", ".RRRRRRRR.", "..RPPPPR..", "...RRRR...", "..........", ".........."],
+  comfort: ["..RR.RR...", ".RPRRRRR..", ".RRRRRRR..", "..RRRRR...", "...RRR....", "....R.....", "S.......S.", "SS.SSS.SS.", ".SSSSSSS..", "..SSSSS..."],
+  five: ["Y...Y...Y.", ".Y.....Y..", "....Y.....", ".SS...SS..", "SSSS.SSSS.", "SSSS.SSSS.", ".SSS.SSS..", ".NNN.PPP..", ".NN...PP..", ".NN...PP.."],
+  blow: ["......RR.R", ".....RPRRR", ".....RRRRR", "......RRR.", ".......R..", ".RR.RR....", "RRPRPRR...", "RKKKKKR...", ".RRRRR....", "..RRR....."],
+  cheer: ["Y...SS...Y", "....SS....", "S...SS...S", "BB..BB..BB", ".BBBBBBBB.", "...BBBB...", "...BBBB...", "...N..N...", "...N..N...", "...D..D..."],
+  petals: [".PP....P..", "PPRP..PRP.", ".PP....P..", "....PP....", "...PRRP...", "....PP....", ".P......P.", "PRP....PRP", ".P......P.", ".........."],
+  shy: ["..YYYYYY..", ".YYYYYYYY.", "YYYYYYYYYY", "YKKYYYYKKY", "YYYYYYYYYY", "PPYYYYYYPP", "YYYYKKYYYY", ".YYYYYYYY.", "..YYYYYY..", ".........."],
+  sad: ["..YYYYYY..", ".YYYYYYYY.", "YYYYYYYYYY", "YYKYYYYKYY", "YYKYYYYKYY", "YBYYYYYYYY", "YBYYKKYYYY", ".YYKYYKYY.", "..YYYYYY..", ".........."],
+  sleepy: ["VVVVV.....", "...VV.....", "..VV......", ".VV.......", "VVVVV.....", "......LLLL", "........L.", ".......L..", "......LLLL", ".........."],
   // cinema
   film: ["KWKKWKKWK.", "WKKWKKWKK.", "KKKKKKKKKK", "KVVVVVVVVK", "KVVYVVVVVK", "KVVYYVVVVK", "KVVYVVVVVK", "KVVVVVVVVK", "KKKKKKKKKK", ".........."],
   play: ["..........", "..WW......", "..WWWW....", "..WWWWWW..", "..WWWWWWWW", "..WWWWWWWW", "..WWWWWW..", "..WWWW....", "..WW......", ".........."],

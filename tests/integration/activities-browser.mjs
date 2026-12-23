@@ -59,7 +59,8 @@ async function at(s, x, y, dir = "down") {
 }
 const both = (h, g, hx, gx) => Promise.all([at(h, ...hx), at(g, ...gx)]);
 const consent = async (from, to, kind, accept = true) => {
-  await btn(from, T.actions[kind]).click();
+  await btn(from, T.react.open).click(); // M007.4: every reaction lives in one menu
+  await from.page.locator(`[aria-label="${T.actions[kind]}"][aria-disabled="false"]`).click(); // open only while they are close, as before
   await to.page.getByRole("alertdialog").waitFor();
   await btn(to, accept ? T.actions.yes : T.actions.no).click();
 };
@@ -124,6 +125,8 @@ try {
   const last = (await db.query("select id from interactions order by id desc limit 1")).rows[0].id;
   assert.equal((await h.ctx.request.post(base + "/api/world/interact", { data: { action: "respond", id: last, accept: true } })).status(), 409);
   assert.equal((await row("flowers")).n, 1);
+  // M007.4: giving a flower is a longer scene; let it finish before moving the players around.
+  await until(async () => (await db.query("select value->'duet' d from world_state where key='m0074:reaction'")).rows[0].d === null, "flower scene ends");
   pass("synchronized dance; one flower counted once even when the answer is repeated");
 
   // --- café, entered through the real door

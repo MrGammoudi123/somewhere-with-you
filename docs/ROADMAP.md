@@ -10,13 +10,16 @@ Legend: ✅ done & evidenced · 🟡 partly done · ⬜ not started · ❌ cut
 
 **M007.3:** Multiplayer cinema selected by owner on Dec 23; local production tests passed. See [cinema guide](M007_3_MIDNIGHT_CINEMA.md) and [observed results](M007_3_TEST_RESULTS.md).
 
+**M007.4:** Advanced multiplayer reactions, built on 23 December from `main` at `db329e6` and **waiting for owner approval** (not merged, not deployed). Eight shared and eight solo reactions, a server-authoritative interaction engine, one reaction menu. No database migration. See [guide](M007_4_REACTIONS.md) and [observed results](M007_4_TEST_RESULTS.md).
+
 **Next, in order:**
+0. **Review M007.4** in its preview, read the five new Arabizi lines, then approve or comment.
 1. **Read the Arabizi in the game** and adjust `src/i18n/tn.ts` where it does not sound like you two.
 2. **Real devices:** two phones/computers on two networks (release checklist 1, 2, 7, 8). Listen to the music once.
 3. **Add the private letter and photos** from the host menu.
 4. **Full 60-second rehearsal** on a disposable database, then freeze changes until after New Year.
 
-M007.2 is merged and was verified on the live Netlify site. M007.3 is the next release; verify the Netlify production deploy after merge.
+M007.2 and M007.3 are merged. M007.4 is the release candidate; verify the Netlify production deploy after merge and refresh both devices once.
 
 ## Priority tiers
 - **P0 (must ship):** invitation access, two players moving together, bridge meeting, plaza, Midnight Hill finale w/ countdown + fireworks + personal message + replay, persistence, mobile+desktop controls, hug/hold hands/sit/wave, chat.
@@ -56,6 +59,7 @@ M007.2 is merged and was verified on the live Netlify site. M007.3 is the next r
 - [x] Consent-based hug + hold hands with synchronized aligned poses
 - [x] Sit, wave, emotes, chat bubbles
 - [x] Flower gift, synchronized dance, walking hand in hand (M007.2)
+- [x] Acted reactions with contact, kiss, comfort, shared laughter, high five; cancel, stop, refresh and disconnect handled (M007.4)
 
 ### M006 — Activities & persistence (Dec 27) 🟡
 - [x] Shared journal (PostgreSQL)
@@ -95,6 +99,18 @@ M007.2 is merged and was verified on the live Netlify site. M007.3 is the next r
 - [x] Pixel-art theater, seating, synchronized playback, in-game film picker and generated test reel
 - [x] Production build and isolated two-browser tests against disposable PostgreSQL
 - [ ] Verify external YouTube playback on real devices and complete the New Year rehearsal
+
+### M007.4 — Advanced Multiplayer Reactions 🟡 **← owner review pending**
+- [x] Audit of the couple engine; old one-frame poses and local timers replaced, not duplicated
+- [x] Posable pixel rig, pixel-identical to the walking sheet at rest; three layers so arms go around people
+- [x] Slow Dance, Hug, Hold Hands, Give a Flower, Kiss, Laugh Together, Comfort, High Five; eight acted solo reactions
+- [x] Routes around walls and furniture; benches, sofas and the pier used for Comfort
+- [x] Server-authoritative invitation and performance state: consent, simultaneous wishes, cancel, stop, expiry, distance, disconnect, refresh, late arrival
+- [x] Original sounds and an optional dance song; one reaction menu for desktop, phone and landscape
+- [x] Unit tests, two-session browser suite, isolated demo with a side-by-side mode
+- [ ] Owner approval; five new Arabizi lines read by you two
+- [ ] Two real devices on two networks; listening to the sounds once
+- Not included: carrying / piggyback (P2), sitting reactions other than Comfort
 
 ### M008 — QA (Dec 29) ⬜  · M009 — Release candidate (Dec 30) ⬜  · M010 — Launch (Dec 31) ⬜
 See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).

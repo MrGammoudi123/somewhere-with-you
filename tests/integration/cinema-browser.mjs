@@ -253,7 +253,7 @@ try {
   // --- reactions and chat during the film
   await h.page.getByPlaceholder(T.chat.ph).fill("Chouf el fwenes!"); await h.page.keyboard.press("Enter");
   await g.page.getByText("Chouf el fwenes!").waitFor();
-  await g.page.getByRole("button", { name: T.emotes.laugh }).first().tap();
+  await g.page.getByRole("button", { name: T.react.open, exact: true }).tap(); // M007.4: one menu for all reactions
   await g.page.getByRole("button", { name: T.emotes.heart, exact: true }).tap();
   await until(async () => (await pres("guest")).emote === "heart", "reaction sent");
   await sleep(700); await snap(h, "09-chat-and-reaction"); await snap(g, "09-chat-mobile");

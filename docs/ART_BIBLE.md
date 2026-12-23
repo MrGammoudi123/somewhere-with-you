@@ -7,6 +7,9 @@ Why: pixel art is the only option that is (a) producible by us at quality in 9 d
 ## M007.2 refinements
 Sidi-Bou-Saïd accents (white lime, `#1f5a97`/`#2f78bd` doors, zellige, bougainvillea, jasmine); one-pixel dark contour on characters and props; ordered dithering for soft tones; 20×28 character frames; light revealed by a banded light map; Jersey 15 for pixel text because every Arabizi digit stays distinct. All art and sound is original and generated in code. Fonts: Jersey 15 and Nunito, SIL Open Font License, self-hosted via Fontsource.
 
+## M007.4 refinements
+Reactions are posed on a rig that uses the walking sheet's own brushes, so proportions, clothes and faces never change. Rules: poses change at 20 drawings per second and always land on whole pixels; faces lead the movement; arms in front of somebody get a deep tone of their own colour as contour, never black; one light side per limb (top or left); hearts, tears and `hhh` are drawn, not emoji. Subtle beats loud: a kiss has one heart.
+
 ## Palette
 | Role | Colours |
 |---|---|

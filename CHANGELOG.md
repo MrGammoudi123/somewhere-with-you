@@ -1,5 +1,27 @@
 # Changelog
 
+## M007.4 — Advanced Multiplayer Reactions (23 December 2026, awaiting approval)
+
+### Added
+- **Kiss, Comfort, Laugh Together, High Five**, and full versions of Hug, Hold Hands, Slow Dance and Give a Flower: approach, anticipation, contact, release.
+- A posable pixel rig painted with the same brushes as the characters, in three layers, so arms go around people.
+- A server-authoritative interaction engine (`m0074:reaction`, no migration): one start time for both screens, planned walking routes, cancel, stop, expiry, simultaneous wishes, disconnect, refresh and late arrival.
+- One **Reactions** menu (R, 1–8, Y/N) with labelled, touch-sized buttons. Solo reactions are acted by the character: wave, blow a kiss, laugh, cheer, petals, shy, sad, sleepy.
+- The rose stays in the hair for ten minutes. A sad face offers *Comfort* to the other one. Doors take both through when walking hand in hand, and either one can lead.
+- Original sounds and an optional music-box song for the dance.
+- Review preview: a simulated partner who walks, answers and invites, and a side-by-side mode with both screens.
+
+### Changed
+- `Dance` is now **Slow Dance**, `Flower` is **Give a Flower**; the emotes `Heart` and `Sparkle` became *Blow a Kiss* and *Cheer*.
+- Shared poses are only accepted by the server while that reaction is really running.
+- The client reconnects as soon as the browser reports a network, instead of waiting for the next attempt.
+- Walking in line hand in hand leaves one more step of distance.
+
+### Fixed
+- Two invitations sent at the same moment could both become pending.
+- A reaction could start for one player only when the other had left the room before answering.
+- A refresh in the middle of a reaction left the other one alone in it.
+
 ## M007.3 — Our Midnight Cinema (23 December 2026)
 
 - Added the pixel-art cinema, shared film shelf, original two-minute test film, curtain opening and seating.

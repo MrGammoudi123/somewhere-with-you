@@ -3,18 +3,19 @@ import { T } from "@/i18n/tn";
 import type { Act, WorldView } from "@/lib/activities";
 import { WATCH_SYNC_MS, type CinemaCommand, type CinemaView } from "@/lib/cinema";
 import type { MidnightState } from "@/lib/midnight";
-import type { CoupleKind, Dir, GameBridge, PartnerState } from "./bridge";
+import type { ReactionCommand, ReactionView } from "@/lib/reactions";
+import type { Dir, GameBridge, PartnerState } from "./bridge";
 import { inGallery } from "./gallery";
+import type { Sent } from "./reaction-link";
 
 export type ChatMsg = { id: number; mine: boolean; text: string; at: number };
-export type Prompt = { id: number; kind: CoupleKind };
 
-type Ix = { id: number; kind: CoupleKind; status: string; mine: boolean; anchorX: number | null; anchorY: number | null; createdAt: number; resolvedAt: number | null };
 type SyncReply = {
-  t: number; partner: PartnerState | null; messages: ChatMsg[]; interactions: Ix[];
+  t: number; partner: PartnerState | null; messages: ChatMsg[];
   correction?: { x: number; y: number; dir: Dir } | null; midnight: MidnightState; rev: number; world?: WorldView;
-  t1?: number; t2?: number; cinema?: CinemaView;
+  t1?: number; t2?: number; cinema?: CinemaView; reaction?: ReactionView;
 };
+type ReactReply = { ok?: boolean; error?: string; code?: string; reaction?: ReactionView; t1?: number; t2?: number };
 type CinemaReply = { ok?: boolean; error?: string; code?: string; cinema?: CinemaView; t1?: number; t2?: number };
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** Unique per press; a retry reuses it, so the server never does the same thing twice. */
@@ -23,18 +24,18 @@ const commandId = () => `${Date.now().toString(36)}-${Math.random().toString(36)
 export type NetHandlers = {
   onStatus(s: "online" | "reconnecting"): void;
   onMessages(m: ChatMsg[]): void;
-  onPrompt(p: Prompt | null): void;
-  onToast(t: string): void;
   onUnauthorized(): void;
 };
 
+/** While somebody waits for an answer, or both are in the middle of something: "stop" must not take long to arrive. */
+export const REACT_SYNC_MS = 350;
 /** Delay until the next sync, in ms. Fast while anything moves, slow when nobody would notice. */
-export function syncDelay(s: { moving: boolean; partnerOnline: boolean; hidden: boolean; quietMs: number; watching?: boolean }): number {
+export function syncDelay(s: { moving: boolean; partnerOnline: boolean; hidden: boolean; quietMs: number; watching?: boolean; reacting?: boolean }): number {
   if (s.hidden) return 3000; // still inside the 8 s presence window
   if (s.moving) return 100;
   const calm = !s.partnerOnline ? (s.quietMs < 5000 ? 1000 : 2000) : s.quietMs < 4000 ? 250 : s.quietMs < 20_000 ? 500 : 900;
   // In front of the screen, the partner's pause or seek should not take long to arrive.
-  return s.watching ? Math.min(calm, WATCH_SYNC_MS) : calm;
+  return Math.min(calm, s.watching ? WATCH_SYNC_MS : Infinity, s.reacting ? REACT_SYNC_MS : Infinity);
 }
 
 /**
@@ -46,7 +47,6 @@ export class NetClient {
   private running = false;
   private sinceMsg = 0;
   private firstSync = true;
-  private handled = new Set<string>();
   private pendingEmote: string | null = null;
   private fails = 0;
   private lastActivity = 0;
@@ -68,15 +68,20 @@ export class NetClient {
     this.running = true;
     this.lastActivity = performance.now();
     this.bridge.wake = this.wake;
+    this.bridge.reaction.send = (cmd) => this.react(cmd);
     document.addEventListener("visibilitychange", this.onVisible);
+    window.addEventListener("online", this.onOnline);
     void this.loop();
   }
   stop() {
     this.running = false;
     document.removeEventListener("visibilitychange", this.onVisible);
+    window.removeEventListener("online", this.onOnline);
     this.wakeUp?.();
   }
   private onVisible = () => { if (!document.hidden) this.wake(); };
+  /** The connection is back: do not sit out the pause between two attempts. */
+  private onOnline = () => { this.lastActivity = performance.now(); this.wakeUp?.(); };
 
   /** Send an activity intention. The reply already carries the new shared state. */
   async act(a: Act): Promise<{ ok: boolean; event?: string; error?: string }> {
@@ -88,6 +93,32 @@ export class NetClient {
       return { ok: r.ok, event: d.event, error: d.error ?? (r.ok ? undefined : T.err.generic) };
     } catch {
       return { ok: false, error: T.err.offline };
+    }
+  }
+
+  /**
+   * Invite, answer, cancel, stop or lead. Carries where this player stands right now, and retries once
+   * with the same id, so a dropped reply never asks twice.
+   */
+  async react(cmd: ReactionCommand): Promise<Sent> {
+    this.lastActivity = performance.now();
+    const b = this.bridge, wire = cmd.type === "invite" ? { action: "request", kind: cmd.kind } : cmd.type === "answer" ? { action: "respond", id: cmd.id, accept: cmd.accept } : { action: cmd.type, id: cmd.id };
+    const cmdId = commandId();
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const sent = performance.now();
+        const r = await gameRequest("/api/world/interact", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...wire, cmdId, x: b.local.x, y: b.local.y }) });
+        const received = performance.now();
+        if (r.status >= 500 && attempt === 0) { await pause(600); continue; }
+        const d = (await r.json().catch(() => ({}))) as ReactReply;
+        if (d.t1 && d.t2) b.cinema.clock.add(sent, d.t1, d.t2, received);
+        if (d.reaction) b.reaction.apply(d.reaction);
+        this.wake();
+        return { ok: r.ok, code: d.code, error: r.ok ? undefined : d.error ?? T.err.generic };
+      } catch {
+        if (attempt === 0) { await pause(600); continue; }
+        return { ok: false, error: T.err.offline };
+      }
     }
   }
 
@@ -128,7 +159,7 @@ export class NetClient {
         const moving = this.bridge.local.moving || (!!p?.online && p.moving);
         if (moving) this.lastActivity = performance.now();
         const watching = this.bridge.local.zone === "cinema-in" && !!this.bridge.cinema.view?.show;
-        delay = syncDelay({ moving, partnerOnline: !!p?.online, hidden: document.hidden, quietMs: performance.now() - this.lastActivity, watching });
+        delay = syncDelay({ moving, partnerOnline: !!p?.online, hidden: document.hidden, quietMs: performance.now() - this.lastActivity, watching, reacting: !!this.bridge.reaction.view?.ask || !!this.bridge.reaction.duet?.endAt });
       } catch (e) {
         if (e instanceof Error && e.message === "401") {
           this.h.onUnauthorized();
@@ -147,7 +178,7 @@ export class NetClient {
   }
 
   private async tick() {
-    const l = this.bridge.local, screen = this.bridge.cinema.view;
+    const l = this.bridge.local, screen = this.bridge.cinema.view, together = this.bridge.reaction.view;
     const emote = this.pendingEmote;
     this.pendingEmote = null;
     const sent = performance.now();
@@ -156,7 +187,7 @@ export class NetClient {
       res = await gameRequest("/api/world/sync", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ x: Math.round(l.x * 100) / 100, y: Math.round(l.y * 100) / 100, dir: l.dir, moving: l.moving, pose: l.pose, zone: l.zone, emote, sinceMsg: this.sinceMsg, rev: this.bridge.worldRev, crev: screen ? screen.rev : -1, cid: screen?.id }),
+        body: JSON.stringify({ x: Math.round(l.x * 100) / 100, y: Math.round(l.y * 100) / 100, dir: l.dir, moving: l.moving, pose: l.pose, zone: l.zone, emote, sinceMsg: this.sinceMsg, rev: this.bridge.worldRev, crev: screen ? screen.rev : -1, cid: screen?.id, rrev: together ? together.rev : -1, rid: together?.id }),
         cache: "no-store",
       });
     } catch (e) {
@@ -171,10 +202,12 @@ export class NetClient {
     }
     const d = (await res.json()) as SyncReply;
     const b = this.bridge;
+    b.syncedAt = received;
     b.syncClock(d.t, performance.now() - sent);
     if (d.t1 && d.t2) b.cinema.clock.add(sent, d.t1, d.t2, received);
     if (d.cinema && b.cinema.apply(d.cinema)) this.lastActivity = performance.now();
     b.partner = d.partner;
+    if (d.reaction && b.reaction.apply(d.reaction)) this.lastActivity = performance.now();
     b.onMidnight(d.midnight);
     if (d.world) b.setWorld(d.world, d.rev);
     else b.worldRev = d.rev;
@@ -188,25 +221,6 @@ export class NetClient {
       this.lastActivity = performance.now();
     }
 
-    let prompt: Prompt | null = null;
-    for (const ix of d.interactions) {
-      const key = `${ix.id}:${ix.status}`;
-      if (ix.status === "pending") {
-        this.lastActivity = performance.now(); // someone is waiting: answer quickly
-        if (!ix.mine && d.t - ix.createdAt < 30_000) prompt = { id: ix.id, kind: ix.kind };
-        continue;
-      }
-      if (this.handled.has(key)) continue;
-      this.handled.add(key);
-      if (this.firstSync) continue;
-      if (ix.status === "accepted" && ix.resolvedAt && d.t - ix.resolvedAt < 15_000 && ix.anchorX != null && ix.anchorY != null) {
-        if (ix.mine) this.h.onToast(""); // the wait is over
-        b.scene?.playCouple(ix.kind, ix.mine, ix.anchorX, ix.anchorY, ix.resolvedAt);
-      } else if (ix.status === "declined" && ix.mine) {
-        this.h.onToast(T.actions.later);
-      }
-    }
-    this.h.onPrompt(prompt);
     this.firstSync = false;
   }
 }

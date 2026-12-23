@@ -15,6 +15,7 @@ A bridge, a plaza, a café where two people cook together, a shared garden, a ho
 
 - **Play, run on Windows, integrate, Netlify:** [docs/M007_2_PERSONAL_WORLD.md](docs/M007_2_PERSONAL_WORLD.md)
 - **What was tested, and what was not:** [docs/M007_2_TEST_RESULTS.md](docs/M007_2_TEST_RESULTS.md)
+- **New in M007.4, awaiting approval — acted reactions for two:** [docs/M007_4_REACTIONS.md](docs/M007_4_REACTIONS.md)
 - **Changes:** [CHANGELOG.md](CHANGELOG.md) · **Next steps:** [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## Run it

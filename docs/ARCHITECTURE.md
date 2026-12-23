@@ -30,6 +30,17 @@ Shared, engine-free logic lives in `src/game/map.ts` (map data, collision, reach
 - `src/game/couple.ts` — dance, hand-holding and shooting stars as functions of the server clock, so both screens agree without extra traffic.
 - `syncDelay` in `src/game/net.ts` — 100 ms while anyone moves, up to 0.9 s when both are still, 2 s alone, 3 s hidden. Local actions wake it at once.
 
+## M007.4 additions
+
+- `src/lib/reactions.ts` — invitation and performance rules as a pure reducer; `/api/world/interact` runs it under an advisory lock (735920, 4). State: one `world_state` row, `m0074:reaction`, with its own revision. `interactions` keeps one line per resolved invitation.
+- `src/game/reaction-plan.ts` — the server plans place and routes once, at the "yes". While that plan runs, sync does not correct positions.
+- `src/game/choreography.ts`, `rig.ts`, `rig-art.ts` — poses as functions of the server clock; painted into three layers per person (`puppet.ts`), at most 20 small texture updates per second and only while somebody is reacting.
+- `src/game/reaction-stage.ts` — evaluates the current moment every frame. No timers, so refresh, late arrival and sleeping tabs need no special case.
+- `src/lib/demo-request.ts` — the review preview runs the same reducers in memory. Side by side, two frames share one instance in the page around them.
+
+### ADR-005 — One timeline instead of messages
+Both screens evaluate the same pure function at the same server time, rather than exchanging animation events. Losing packets, refreshing or joining late cannot desynchronize them, and it costs no traffic. The price: a reaction starts 450 ms after the answer, so that both screens know about it in time.
+
 ## ADRs
 
 ### ADR-001 — Phaser 3 for rendering
@@ -49,4 +60,4 @@ Two fixed identities (`host`, `guest`) seeded from invitation codes held only in
 - Presence timeout is 8 s. The server corrects positions inside walls and gates the library, but does not check walking speed (two trusted players).
 - Chat/journal are plaintext in the database (encrypted at rest by the host if enabled).
 - Brute-force limiter is per-process memory — fine for one instance.
-- The cinema is still only a facade.
+- Shared reactions are as precise as the clock estimate: a very asymmetric connection can shift one screen by half the difference.
