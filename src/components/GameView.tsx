@@ -3,15 +3,17 @@ import { gameRequest } from "@/lib/game-request";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Appearance } from "@/db/schema";
 import { audio } from "@/game/audio";
-import { EMOJI, GameBridge, type CoupleKind, type HudState } from "@/game/bridge";
+import { EMOJI, GameBridge, type HudState } from "@/game/bridge";
+import type { Kind } from "@/game/choreography";
 import { GALLERY_DOOR, inGallery, type FrameId } from "@/game/gallery";
-import { NetClient, type ChatMsg, type Prompt } from "@/game/net";
+import { NetClient, type ChatMsg } from "@/game/net";
 import { nearestFree, roomAt, ROOMS, type RoomId } from "@/game/rooms";
 import { T } from "@/i18n/tn";
 import { emptyWorld, other, viewFor, type Role, type WorldView } from "@/lib/activities";
 import type { CinemaView } from "@/lib/cinema";
 import { clockText } from "@/lib/cinema-sync";
 import type { MidnightState } from "@/lib/midnight";
+import { INTERACT_TTL_MS } from "@/lib/world";
 import { Book, CafeStation, Deck, Decor, Dock, Fire, Garden, KeyHint } from "./Activities";
 import Cinema from "./cinema/Cinema";
 import FilmPicker from "./cinema/FilmPicker";
@@ -19,6 +21,7 @@ import Icon, { type IconName } from "./Icon";
 import Journal from "./Journal";
 import { FrameCard, Surprise } from "./Memories";
 import Midnight from "./Midnight";
+import { AskCard, NowPlaying, ReactionTray, SadNudge, WaitCard } from "./Reactions";
 
 export type Info = {
   me: { id: number; role: Role; name: string; appearance: Appearance; onboarded: boolean };
@@ -27,9 +30,7 @@ export type Info = {
 };
 type Panel = "journal" | "deck" | "decor" | "book" | "surprise" | "films" | FrameId;
 const FRAMES: readonly string[] = ["library", "pizza", "months"];
-const COUPLE: [CoupleKind, IconName][] = [["hug", "hug"], ["hands", "hands"], ["dance", "dance"], ["flower", "flower"]];
-const EMOTES = ["wave", "heart", "laugh", "flower", "sparkle"] as const;
-const IDLE: HudState = { action: null, near: false, sitting: false, bothSitting: false, linked: false, canSit: false, star: 0 };
+const IDLE: HudState = { action: null, near: false, sitting: false, bothSitting: false, linked: false, playing: null, canSit: false, star: 0 };
 const noChange = () => () => {};
 const isTouch = () => window.matchMedia("(pointer: coarse)").matches;
 /** What the other one just did on the shared screen. */
@@ -92,13 +93,13 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
   const [partnerHere, setPartnerHere] = useState(false);
   const [mate, setMate] = useState(info.partner?.name ?? T.status.partner);
   const [log, setLog] = useState<ChatMsg[]>([]);
-  const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [toast, setToast] = useState("");
   const [hud, setHud] = useState<HudState>(IDLE);
   const [world, setWorld] = useState<WorldView>(() => viewFor(emptyWorld(), role));
   const touch = useSyncExternalStore(noChange, isTouch, () => false);
   const [menu, setMenu] = useState(false);
-  const [emotes, setEmotes] = useState(false);
+  const [tray, setTray] = useState(false);
+  const [sadAt, setSadAt] = useState(0);
   const [ideas, setIdeas] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [text, setText] = useState("");
@@ -112,6 +113,7 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
   const [expanded, setExpanded] = useState(false);
   const [showing, setShowing] = useState(false);
   const [reaction, setReaction] = useState({ text: "", at: 0 });
+  const together = useSyncExternalStore(engine?.bridge.reaction.subscribe ?? noChange, () => engine?.bridge.reaction.view ?? null, () => null);
   const entering = useRef(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -137,7 +139,9 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
     const b = new GameBridge(info.me, pos, roomAt(pos)?.id ?? "arrival");
     bridge.current = b;
     let counter = 0;
-    b.onZone = (id) => { setZone({ id, n: ++counter }); setMenu(false); setEmotes(false); setPanel(null); setExpanded(false); };
+    // Walking on closes what belonged to the last place. The very first report is only "you are here":
+    // on a slow device it arrives after somebody has already opened something.
+    b.onZone = (id) => { setZone({ id, n: ++counter }); if (counter > 1) { setMenu(false); setPanel(null); setExpanded(false); } };
     // --- cinema: names for the title card, the seat to go back to, and the partner's presses
     const cinemaNames = (other: string): [string, string] => (role === "host" ? [info.me.name, other] : [other, info.me.name]);
     b.cinema.names = cinemaNames(info.partner?.name ?? T.status.partner);
@@ -156,13 +160,24 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
       }
     });
     b.cinema.onReaction = (mine, emote) => { if (!mine) setReaction({ text: T.cinema.reaction(b.partner?.name ?? T.status.partner, EMOJI[emote] ?? "✨"), at: b.serverNow() }); };
+    // --- reactions: what became of an invitation, told once and only while it is news
+    let heard: number | null = null;
+    const unfollow = b.reaction.subscribe(() => {
+      const last = b.reaction.view?.last ?? null, before = heard;
+      heard = last?.at ?? 0;
+      if (before === null || !last || last.at <= before) return;
+      const who = b.partner?.name ?? T.status.partner, mine = last.by === role;
+      if (last.outcome === "declined" && mine) say(T.actions.later);
+      else if (last.outcome === "expired" && mine) say(T.react.expired(who));
+      else if (last.outcome === "cancelled" && !mine) say(T.react.calledOff(who));
+      else if (last.outcome === "lost" && last.who !== role) say(T.react.lost(who));
+    });
+    b.onEmote = (mine, emote) => { if (!mine) setSadAt(emote === "sad" ? b.now() : 0); };
     b.onWorld = setWorld;
     b.onMidnight = (m) => midnight.current?.(m);
     const n = new NetClient(b, {
       onStatus: setStatus,
       onMessages: (m) => setLog((old) => [...old, ...m.filter((x) => !old.some((o) => o.id === x.id))].slice(-60)),
-      onPrompt: (p) => setPrompt((old) => (old?.id === p?.id ? old : p)),
-      onToast: say,
       onUnauthorized: () => onLogout(),
     });
     net.current = n;
@@ -186,22 +201,25 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
       n.start();
       setEngine({ bridge: b, net: n });
     })();
-    let last = "", linked = false;
+    let last = "", linked = false, led = false;
     const poll = setInterval(() => {
       const next = JSON.stringify(b.hud);
-      if (next !== last) { if (b.hud.linked && !linked) say(T.actions.walking); linked = b.hud.linked; last = next; setHud(b.hud); }
+      if (next !== last) { if (b.hud.linked && !linked) { say(T.actions.walking); if (!led) setTimeout(() => { if (b.hud.linked) say(T.react.lead); }, 3800); led = true; } linked = b.hud.linked; last = next; setHud(b.hud); }
       setPartnerHere(!!b.partner?.online);
       if (b.partner?.name) { setMate(b.partner.name); b.cinema.names = cinemaNames(b.partner.name); }
       setUnlocked(b.galleryUnlocked);
     }, 120);
     const age = setInterval(() => setClock(b.serverNow()), 1000);
-    const hour = new URLSearchParams(window.location.search).get("hour");
+    const params = new URLSearchParams(window.location.search), hour = params.get("hour");
     if (hour) b.hourOverride = Number(hour);
+    // Automated tests compare two screens at the same instant. Nothing here that this player cannot see anyway.
+    if (params.has("probe")) { b.probe = { at: 0, id: 0, kind: null, phase: "free", t: 0, me: [0, 0], mate: null }; (window as Window & { __swyProbe?: () => unknown }).__swyProbe = () => b.probe; }
     return () => {
       disposed = true;
       clearInterval(poll);
       clearInterval(age);
       unsubscribe();
+      unfollow();
       n.stop();
       game?.destroy(true);
       bridge.current = null;
@@ -211,6 +229,8 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
 
   // Dialogs pause movement and shortcuts for this player only.
   useEffect(() => { if (bridge.current) { bridge.current.uiOpen = !!panel; if (panel) bridge.current.joystick = { x: 0, y: 0 }; } }, [panel]);
+  // On a phone the reaction sheet covers the lower half: tell the camera how much.
+  useEffect(() => { const el = tray ? document.getElementById("reactions") : null; if (bridge.current) bridge.current.sheet = el && el.offsetWidth > window.innerWidth * 0.8 ? el.offsetHeight : 0; }, [tray]);
   const zoneId = zone?.id ?? "arrival";
 
   useEffect(() => {
@@ -220,6 +240,12 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
         e.preventDefault();
         chatInput.current?.focus();
       } else if (e.key === "Escape" && document.activeElement === chatInput.current) chatInput.current?.blur();
+      else if (!typing && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !bridge.current?.uiOpen && /^[rynRYN1-8]$|^Escape$/.test(e.key)) {
+        // R opens the reactions, 1–8 pick one; Y and N answer, also under the fireworks. Never the E key: a yes must be meant.
+        if (e.key.toLowerCase() === "r") { e.preventDefault(); setTray((v) => !v); }
+        else if (e.key === "Escape") setTray(false);
+        else document.querySelector<HTMLButtonElement>(`[data-react-key="${e.key.toLowerCase()}"]`)?.click();
+      }
       else if (e.key.toLowerCase() === "e" && !e.repeat && !typing && !bridge.current?.uiOpen && !bridge.current?.finaleOpen) {
         const main = document.querySelector<HTMLButtonElement>("[data-primary]:not(:disabled)");
         if (main) { e.preventDefault(); main.click(); }
@@ -232,30 +258,22 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
   function emote(key: string) {
     bridge.current?.scene?.localEmote(key);
     net.current?.sendEmote(key);
-    setEmotes(false);
+    setTray(false);
   }
   const sit = () => { if (bridge.current?.scene?.toggleSit() === "busy") say(T.actions.standFirst); };
 
-  async function couple(kind: CoupleKind) {
-    if (!bridge.current?.scene?.canInteract()) return say(T.actions.standFirst);
-    try {
-      const r = await gameRequest("/api/world/interact", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "request", kind }) });
-      const d = (await r.json().catch(() => ({}))) as { error?: string };
-      say(r.ok ? T.actions.sent(mate) : (d.error ?? T.err.generic));
-      net.current?.wake();
-    } catch { say(T.err.offline); }
+  async function invite(kind: Kind) {
+    setTray(false); setSadAt(0);
+    const r = await net.current?.react({ type: "invite", kind });
+    if (r && !r.ok) say(r.error ?? T.err.generic);
   }
-  async function respond(accept: boolean) {
-    if (!prompt) return;
-    const id = prompt.id;
-    setPrompt(null);
-    if (accept && !bridge.current?.scene?.canInteract()) bridge.current?.scene?.toggleSit();
-    try {
-      const r = await gameRequest("/api/world/interact", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "respond", id, accept }) });
-      if (!r.ok) say(((await r.json().catch(() => ({}))) as { error?: string }).error ?? T.err.generic);
-      net.current?.wake();
-    } catch { say(T.err.offline); }
+  async function answer(accept: boolean) {
+    if (!asked) return;
+    setTray(false);
+    const r = await net.current?.react({ type: "answer", id: asked.id, accept });
+    if (r && !r.ok) say(r.error ?? T.err.generic);
   }
+  const letGo = () => bridge.current?.reaction.leave();
   async function send(e: React.FormEvent) {
     e.preventDefault();
     const t = text.trim();
@@ -287,6 +305,10 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
     finally { entering.current = false; }
   }
 
+  // Invitations come straight from the server's state, so a refresh or a second tab shows the same card.
+  const ask = together?.ask && (!clock || clock - together.ask.at < INTERACT_TTL_MS) ? together.ask : null;
+  const asked = ask && ask.by !== role ? ask : null, waiting = ask && ask.by === role ? ask : null;
+  const nudge = sadAt > 0 && !ask && !hud.playing && !!clock && clock - sadAt < 12_000;
   const names = { [role]: info.me.name, [mateRole]: mate } as Record<Role, string>;
   const zoneInfo = zone ? T.zones[zone.id] : null;
   const act = { world, role, mate, names, bridge, net, say, now: clock };
@@ -335,11 +357,13 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
     );
   }
 
+  if (hud.playing) context = <NowPlaying kind={hud.playing} onStop={letGo} />;
+
   return (
     <div className={`fixed inset-0 overflow-hidden bg-[#14122a] ${inCinema ? "in-cinema" : ""}`} data-expanded={expanded || undefined}>
       <div ref={host} className="absolute inset-0" />
       {inCinema && engine && (
-        <Cinema bridge={engine.bridge} net={engine.net} mate={mate} slot={slot} covered={!!panel || menu || !!prompt} expanded={expanded} onExpand={setExpanded}
+        <Cinema bridge={engine.bridge} net={engine.net} mate={mate} slot={slot} covered={!!panel || menu || !!ask || tray} expanded={expanded} onExpand={setExpanded}
           onFilms={() => setPanel("films")} say={say} ticker={ticker} />
       )}
 
@@ -370,17 +394,11 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
 
       {toast && !inCinema && <div role="status" className="panel rise pointer-events-none absolute left-1/2 top-[11.5rem] z-50 w-max max-w-[88vw] -translate-x-1/2 px-4 py-2 text-center text-sm font-bold">{toast}</div>}
 
-      {/* consent prompt */}
-      {prompt && (
-        <div className={`absolute inset-x-0 z-40 grid place-items-center ${inCinema ? "bottom-3" : "top-[24%]"}`}>
-          <div role="alertdialog" aria-label={T.ask[prompt.kind](mate, mateRole)} className="panel popin w-[min(90vw,20rem)] p-4 text-center">
-            <div className="bob mx-auto w-fit"><Icon name={COUPLE.find(([k]) => k === prompt.kind)![1]} size={48} /></div>
-            <p className="pixel-font mt-2 text-xl">{T.ask[prompt.kind](mate, mateRole)}</p>
-            <p className="text-sm text-[#ffeedd]/75">{T.ask.sub(mate, mateRole)}</p>
-            <div className="mt-3 flex"><button className="btn !min-h-12 flex-1" onClick={() => respond(false)}>{T.actions.no}</button><button className="btn btn-primary !min-h-12 flex-1" onClick={() => respond(true)}>{T.actions.yes}</button></div>
-          </div>
-        </div>
-      )}
+      {/* reactions: somebody asks, I am waiting, or the other one looks sad */}
+      {asked ? <AskCard key={asked.id} ask={asked} mate={mate} mateRole={mateRole} now={clock || asked.at} touch={touch} onAnswer={(yes) => void answer(yes)} />
+        : waiting ? <WaitCard key={waiting.id} ask={waiting} mate={mate} now={clock || waiting.at} onCancel={() => void net.current?.react({ type: "cancel", id: waiting.id })} />
+        : nudge && <SadNudge mate={mate} mateRole={mateRole} near={hud.near} onComfort={() => void invite("comfort")} onClose={() => setSadAt(0)} />}
+      {tray && <ReactionTray mate={mate} near={hud.near} here={partnerHere} touch={touch} onInvite={(k) => void invite(k)} onSolo={emote} onFar={() => say(partnerHere ? T.react.walk(mate) : T.react.away(mate))} onClose={() => setTray(false)} />}
 
       {/* bottom: context, joystick, actions, chat */}
       <div className="hud-bottom pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-1.5 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
@@ -395,12 +413,10 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
         <div className="hud-row flex items-end justify-between gap-2">
           <div className="hud-joystick pointer-events-auto">{touch && <Joystick onMove={(x, y) => bridge.current && (bridge.current.joystick = { x, y })} />}</div>
           <div className="pointer-events-auto relative z-10 flex flex-col items-end gap-1">
-            {emotes && <div className="chip rise flex p-1">{EMOTES.map((k) => <button key={k} aria-label={T.emotes[k]} title={T.emotes[k]} className="grid h-11 w-11 place-items-center hover:bg-[#4a3d80]" onClick={() => emote(k)}><Icon name={k} size={24} /></button>)}</div>}
-            {hud.linked ? <button className="btn btn-gold" onClick={() => bridge.current?.scene?.release()}><Icon name="release" />{T.actions.release}</button>
-              : hud.near && <div className="chip rise flex p-0.5" role="group" aria-label={T.actions.together}>{COUPLE.map(([k, i]) => <button key={k} className="btn btn-primary btn-icon" aria-label={T.actions[k]} title={T.actions[k]} onClick={() => couple(k)}><Icon name={i} size={24} /></button>)}</div>}
+            {hud.linked && <button className="btn btn-gold" onClick={letGo}><Icon name="release" />{T.actions.release}</button>}
             <div className="flex">
-              <button className={`btn btn-icon ${emotes ? "btn-on" : ""}`} aria-label={T.emotes.laugh} aria-expanded={emotes} onClick={() => setEmotes((v) => !v)}><Icon name="smile" size={24} /></button>
-              <button className={`btn !min-h-11 ${hud.sitting ? "btn-on" : ""}`} onClick={sit}><Icon name={hud.sitting ? "stand" : "sit"} size={22} />{hud.sitting ? T.actions.stand : T.actions.sit}</button>
+              <button className={`btn !min-h-11 ${tray ? "btn-on" : hud.near ? "btn-primary react-near" : ""}`} aria-label={T.react.open} aria-expanded={tray} aria-controls="reactions" onClick={() => setTray((v) => !v)}><Icon name="react" size={24} /><span className="hidden lg:inline">{T.react.open}</span></button>
+              <button className={`btn !min-h-11 ${hud.sitting ? "btn-on" : ""}`} disabled={!!hud.playing} onClick={sit}><Icon name={hud.sitting ? "stand" : "sit"} size={22} />{hud.sitting ? T.actions.stand : T.actions.sit}</button>
             </div>
           </div>
         </div>

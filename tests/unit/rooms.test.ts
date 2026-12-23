@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BEAT_MS, danceAt, DANCE_MS, linkTarget, shootingStar, STAR_EVERY, STAR_MS } from "@/game/couple";
+import { linkTarget, shootingStar, STAR_EVERY, STAR_MS } from "@/game/couple";
 import { reachable, SPAWNS, TILE } from "@/game/map";
 import { syncDelay } from "@/game/net";
 import { actionAt, blocked, islandMap, islandSeats, isSeat, nearestFree, pairAnchor, roomAt, ROOM_IDS, ROOMS, roomSpawn, seatNear, TREE_PLOT, type Point } from "@/game/rooms";
@@ -66,16 +66,9 @@ describe("couple movement", () => {
   it("places the follower beside or behind the leader, never in a wall", () => {
     const p = { x: 472, y: 440 };
     expect(linkTarget(p, "up")).toEqual({ x: 11, y: 0 });
-    expect(linkTarget(p, "right")).toEqual({ x: -11, y: 0 });
+    expect(linkTarget(p, "right")).toEqual({ x: -13, y: 0 }); // one step more air when walking in line (M007.4)
     const wall = { x: ROOMS["cafe-in"].x + 285, y: 150 }, o = linkTarget(wall, "down");
     expect(blocked({ x: wall.x + o.x, y: wall.y + o.y })).toBe(false);
-  });
-  it("keeps dancers together and mirrored for the whole song", () => {
-    for (let t = 0; t <= DANCE_MS; t += 40) {
-      const a = danceAt(t, true), b = danceAt(t, false), d = Math.hypot(a.x - b.x, a.y - b.y);
-      expect(d).toBeGreaterThan(10); expect(d).toBeLessThan(24);
-    }
-    expect(danceAt(BEAT_MS * 15.5, true)).toMatchObject({ x: -6, y: 0 });
   });
   it("shows both players the same shooting star", () => {
     const now = 1_800_000_000_000 - (1_800_000_000_000 % STAR_EVERY);

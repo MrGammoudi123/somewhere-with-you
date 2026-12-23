@@ -1,12 +1,14 @@
 import type { Appearance } from "@/db/schema";
 import { emptyWorld, viewFor, type Role, type WorldView } from "@/lib/activities";
 import type { MidnightState } from "@/lib/midnight";
+import type { Kind } from "./choreography";
 import { CinemaLink } from "./cinema-link";
+import { ReactionLink } from "./reaction-link";
 import type { Action, RoomId } from "./rooms";
 
 export type Dir = "up" | "down" | "left" | "right";
 
-export const EMOJI: Record<string, string> = { wave: "👋", heart: "❤️", laugh: "😂", flower: "🌸", sparkle: "✨", sleepy: "💤", popcorn: "🍿" };
+export const EMOJI: Record<string, string> = { wave: "👋", heart: "❤️", laugh: "😂", flower: "🌸", sparkle: "✨", sleepy: "💤", popcorn: "🍿", shy: "☺️", sad: "🥺" };
 
 export type LocalState = {
   x: number;
@@ -31,15 +33,15 @@ export type PartnerState = {
   emoteAt: number;
 };
 
-export type CoupleKind = "hug" | "hands" | "dance" | "flower";
-
 /** What the HUD needs to know about the scene; recomputed by the game loop, read a few times per second. */
 export type HudState = {
   action: Action | null;
   near: boolean;
   sitting: boolean;
   bothSitting: boolean;
-  linked: boolean;
+  linked: boolean; // hand in hand
+  /** A shared reaction is being played. */
+  playing: Kind | null;
   canSit: boolean; // an empty seat is within reach
   star: number; // id of the shooting star currently (or just) visible, 0 if none
 };
@@ -60,10 +62,16 @@ export class GameBridge {
   /** An open card, panel or finale: movement and shortcuts pause. */
   uiOpen = false;
   finaleOpen = false;
-  hud: HudState = { action: null, near: false, sitting: false, bothSitting: false, linked: false, canSit: false, star: 0 };
+  /** Height in CSS pixels of a sheet that covers the lower part of a phone; the camera makes room for it. */
+  sheet = 0;
+  hud: HudState = { action: null, near: false, sitting: false, bothSitting: false, linked: false, playing: null, canSit: false, star: 0 };
 
   /** Midnight Cinema: the shared screen, and what the scene knows about it. */
   readonly cinema = new CinemaLink();
+  /** Shared reactions: the invitation, the running performance, and who leads. */
+  readonly reaction = new ReactionLink();
+  /** For automated tests only (`?probe`): what this screen is showing at this instant. */
+  probe: { at: number; id: number; kind: Kind | null; phase: string; t: number; me: number[]; mate: number[] | null } | null = null;
 
   world: WorldView;
   worldRev = 0;
@@ -73,12 +81,9 @@ export class GameBridge {
   /** Registered by the scene */
   scene: {
     showBubble(mine: boolean, text: string): void;
-    playCouple(kind: CoupleKind, initiator: boolean, ax: number, ay: number, at: number): void;
-    release(): void;
     toggleSit(): "sat" | "stood" | "busy";
     working(on: boolean): void;
     localEmote(emote: string): void;
-    canInteract(): boolean;
     burst(kind: "heart" | "sparkle" | "drop", n: number, at?: { x: number; y: number }): void;
     teleport(x: number, y: number, dir: Dir): void;
     enterRoom(id: RoomId): void;
@@ -89,6 +94,9 @@ export class GameBridge {
   onZone: (zoneId: string) => void = () => {};
   onWorld: (w: WorldView) => void = () => {};
   onMidnight: (m: MidnightState) => void = () => {};
+  onEmote: (mine: boolean, emote: string) => void = () => {};
+  /** When the server last answered (monotonic ms): without news, nobody can be held by the hand. */
+  syncedAt = typeof performance === "undefined" ? 0 : performance.now();
   /** Registered by the network client: send now instead of waiting for the next idle tick. */
   wake: () => void = () => {};
 
@@ -110,6 +118,10 @@ export class GameBridge {
     const next = { server: server + rtt / 2, mono: performance.now() };
     // Ignore jitter; adopt real corrections.
     if (Math.abs(next.server - this.serverNow()) > 60) this.clock = next;
+  }
+  /** The best estimate available: what two people do together depends on it. */
+  now() {
+    return this.cinema.now(() => this.serverNow());
   }
   serverNow() {
     return this.clock.server + (performance.now() - this.clock.mono);

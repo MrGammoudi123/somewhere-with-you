@@ -1,17 +1,22 @@
 import Phaser from "phaser";
-import { gardenFlowers, MAX_FLOWERS, TASK_STEPS, treeStage, tunisDay, type WorldView } from "@/lib/activities";
+import type { Appearance } from "@/db/schema";
+import { gardenFlowers, MAX_FLOWERS, other, TASK_STEPS, treeStage, tunisDay, type Role, type WorldView } from "@/lib/activities";
+import { wearsBloom } from "@/lib/reactions";
 import { audio, type Ambience } from "./audio";
 import { Avatar } from "./avatar";
-import { EMOJI, type CoupleKind, type Dir, type GameBridge, type HudState } from "./bridge";
+import { EMOJI, type Dir, type GameBridge, type HudState } from "./bridge";
 import { FRAME_H, makeCharacterSheet } from "./character";
+import { lengthOf, solo, soloLength, SOLO_CUES, SOLOS, type Fx, type Solo } from "./choreography";
 import { CinemaStage } from "./cinema-stage";
-import { danceAt, DANCE_MS, FLOWER_MS, HUG_MS, linkTarget, shootingStar } from "./couple";
+import { linkTarget, shootingStar } from "./couple";
 import { HEART, HORIZON, makeInteriors, ROOM_LIGHT, VISTA_EXTRA, type Light } from "./interiors";
 import { LightMap } from "./light";
 import { hash2, MAP_H, MAP_W, TILE, zoneAt } from "./map";
 import { addTexture, canvas, dither, R } from "./pixels";
 import { FACADE_H, makeFacades, makeProps, VARIANTS } from "./props";
-import { actionAt, blocked, CINEMA_SCREEN, islandMap, LOVE_SEATS, nearestFree, pathToSeat, roomAt, ROOMS, roomSpawn, seatNear, TREE_PLOT, type Point, type Room, type RoomId, type Seat } from "./rooms";
+import { makeReactionTextures, playFx } from "./reaction-fx";
+import { ReactionStage, type Act, type Shot } from "./reaction-stage";
+import { actionAt, blocked, CINEMA_SCREEN, islandMap, LOVE_SEATS, nearestFree, pathToSeat, roomAt, ROOMS, roomSpawn, seatNear, seatsHere, TREE_PLOT, type Point, type Room, type RoomId, type Seat } from "./rooms";
 import { CASTLE_TRAIL, makeGround, TRAIL, WATER_FRAMES } from "./terrain";
 
 const SPEED = 62; // native px / second
@@ -29,6 +34,9 @@ function skyAt(hour: number): { c: RGB; night: number } {
   return { c, night: Math.max(0, Math.min(1, (0.93 - (c[0] + c[1] + c[2]) / 765) / 0.4)) };
 }
 
+/** Somebody else's pose as this screen may show it: anything shared is drawn from the server's plan instead. */
+const plainPose = (pose: string) => (pose.startsWith("comfort-") ? "sit" : pose.includes("-") ? "none" : pose);
+
 type Mote = { s: Phaser.GameObjects.Image; ox: number; oy: number; p: number };
 
 class WorldScene extends Phaser.Scene {
@@ -37,7 +45,6 @@ class WorldScene extends Phaser.Scene {
   private partner?: Avatar;
   private partnerKey = "";
   private pose = "none";
-  private poseUntil = 0;
   private dir: Dir = "down";
   private moving = false;
   private seat: Seat | null = null;
@@ -77,10 +84,14 @@ class WorldScene extends Phaser.Scene {
   private vase!: Phaser.GameObjects.Image;
   private bridgeLamps: Record<"host" | "guest", Phaser.GameObjects.Image> = {} as never;
   private arrows: Phaser.GameObjects.Image[] = [];
-  // couple state
-  private link: { role: "a" | "b"; since: number; lost: number; ox: number; oy: number } | null = null;
-  private dance: { start: number; ax: number; ay: number; lead: boolean } | null = null;
-  private hands!: Phaser.GameObjects.Image;
+  // shared reactions
+  private acts!: ReactionStage;
+  /** What was being played in the previous frame. */
+  private acting: Shot | null = null;
+  /** Hand in hand: where the follower walks, relative to the leader. */
+  private link: { leads: boolean; ox: number; oy: number; lost: number; doubt: number } | null = null;
+  /** How long this player has been pushing to walk away, in ms. */
+  private push = 0;
   private workUntil = 0;
   // cinema
   private stage!: CinemaStage;
@@ -102,6 +113,7 @@ class WorldScene extends Phaser.Scene {
     makeProps(this);
     makeFacades(this);
     this.tinyTextures();
+    makeReactionTextures(this);
     const isle = <T extends Phaser.GameObjects.Image | Phaser.GameObjects.Graphics>(o: T) => { this.island.push(o); return o; };
     isle(this.add.image(0, 0, "ground").setOrigin(0).setDepth(-10));
     const waves = water.map((r, i) => {
@@ -208,9 +220,9 @@ class WorldScene extends Phaser.Scene {
 
     // --- avatars
     makeCharacterSheet(this, "char-me", b.me.appearance);
-    this.me = new Avatar(this, "char-me", b.me.name, b.local.x, b.local.y, true);
+    this.me = new Avatar(this, "char-me", b.me.name, b.local.x, b.local.y, true, b.me.appearance);
     this.dir = b.local.dir;
-    this.hands = this.add.image(0, 0, "hands").setVisible(false);
+    this.acts = new ReactionStage(b, (c) => { if (c.fx) playFx(this, c.fx, c.x, c.y, c.n, c.seed); if (c.sfx) audio.play(c.sfx); });
     // Procedural canvases are created after the game config, so force crisp sampling once for all of them.
     this.textures.each((t: Phaser.Textures.Texture) => { if (!t.key.startsWith("_") && t.source[0]?.image instanceof HTMLCanvasElement && !(t instanceof Phaser.Textures.CanvasTexture && /^[0-9a-f]{8}-/.test(t.key))) t.setFilter(Phaser.Textures.FilterMode.NEAREST); }, this);
 
@@ -226,15 +238,12 @@ class WorldScene extends Phaser.Scene {
     b.scene = {
       showBubble: (mine, text) => { (mine ? this.me : this.partner)?.say(text); audio.play("pop"); },
       localEmote: (e) => this.showEmote(true, e),
-      playCouple: (kind, init, ax, ay, at) => this.playCouple(kind, init, ax, ay, at),
-      release: () => this.unlink(),
       toggleSit: () => this.toggleSit(),
       working: (on) => { if (on && (this.pose === "none" || this.pose === "work")) { this.pose = "work"; this.dir = "up"; this.workUntil = this.time.now + 650; b.wake(); } else if (!on && this.pose === "work") this.pose = "none"; },
-      canInteract: () => this.pose === "none" || this.pose === "work",
       burst: (kind, n, at) => this.burst(at?.x ?? this.me.x, at?.y ?? this.me.y - 18, kind, n),
       teleport: (x, y, dir) => this.teleport(x, y, dir),
-      enterRoom: (id) => { const s = roomSpawn(ROOMS[id], b.me.role); audio.play("door"); this.teleport(s.x, s.y, s.dir); },
-      leaveRoom: (id) => { const d = nearestFree(ROOMS[id].door); audio.play("door"); this.teleport(d.x, d.y, id === "vista" ? "up" : "down"); },
+      enterRoom: (id) => { this.goFirst(); const s = roomSpawn(ROOMS[id], b.me.role); audio.play("door"); this.teleport(s.x, s.y, s.dir); },
+      leaveRoom: (id) => { this.goFirst(); const d = nearestFree(ROOMS[id].door); audio.play("door"); this.teleport(d.x, d.y, id === "vista" ? "up" : "down"); },
     };
     this.applyWorld(b.world, true);
     // Back from a refresh: straight into the same seat.
@@ -282,7 +291,7 @@ class WorldScene extends Phaser.Scene {
       const [bx, bw] = axis(r.x, r.w, w / z, 0), [by, bh] = axis(r.y, r.h, h / z, (touch ? 74 : 8) / z);
       cam.setBackgroundColor("#14122a").setZoom(z).setBounds(bx, by, bw, bh);
     }
-    this.lift = 0;
+    this.lift = 0; this.raised = 0;
     cam.startFollow(this.me.sprite, true, 0.12, 0.12, 0, 10);
     cam.centerOn(this.me.x, this.me.y - 10);
     this.cull(true);
@@ -297,15 +306,23 @@ class WorldScene extends Phaser.Scene {
     const cam = this.cameras.main, h = this.scale.height / cam.zoom, k = this.scale.width < 700 ? 0.13 : 0.2;
     cam.setBounds(0, -this.lift * h * 0.6, MAP_W * TILE, MAP_H * TILE + this.lift * h * 0.6).setFollowOffset(0, 10 + this.lift * h * k);
   }
+  /** While a sheet covers the lower half of a phone, the couple moves up into the part that is still visible. */
+  private raised = 0;
+  private makeRoom(dt: number) {
+    const cam = this.cameras.main, want = this.b.finaleOpen ? 0 : (this.b.sheet * 0.31) / cam.zoom;
+    if (this.raised === want) return;
+    this.raised = Math.abs(want - this.raised) < 0.3 ? want : this.raised + (want - this.raised) * Math.min(1, dt * 7);
+    if (!this.b.finaleOpen) cam.setFollowOffset(0, 10 - this.raised);
+  }
   private cull(all = false) {
     const v = this.cameras.main.worldView, m = 48, on = !this.room; // margin covers the time until the next check
     for (const s of this.statics) s.o.setVisible(on && (all || (s.r > v.left - m && s.l < v.right + m && s.b > v.top - m && s.t < v.bottom + m)));
   }
 
   private teleport(x: number, y: number, dir: Dir) {
-    this.tweens.killTweensOf(this.me);
-    this.unlink();
-    this.dance = null; this.seat = null; this.pose = "none"; this.walk = null;
+    // Moved away in the middle of something: it is over. Hand in hand, the other one comes along.
+    if (this.acting && !this.link) this.b.reaction.leave();
+    this.seat = null; this.pose = "none"; this.walk = null; this.me.solo = null;
     this.me.ox = this.me.oy = 0;
     this.me.x = x; this.me.y = y; this.dir = dir;
     const before = this.room;
@@ -378,16 +395,47 @@ class WorldScene extends Phaser.Scene {
   private showEmote(mine: boolean, e: string) {
     const av = mine ? this.me : this.partner;
     if (!av || !av.sprite.visible) return;
-    if (e === "wave") av.waveUntil = this.time.now + 1900;
-    if (e === "popcorn" && this.room?.id === "cinema-in") this.stage.popcorn(mine ? "me" : "mate", () => ({ x: av.x, y: av.y, depth: av.sprite.depth, visible: av.sprite.visible }));
     this.b.cinema.onReaction(mine, e);
+    this.b.onEmote(mine, e);
+    const kind = SOLOS.find((k) => k === e);
+    if (kind) {
+      const moving = mine ? this.moving : !!this.b.partner?.moving;
+      if (this.acting || moving) return this.hint(av, kind); // the body is busy: only a small sign
+      av.solo = { kind, at: this.time.now, heard: -1, step: -1, rig: null };
+      if (mine && this.pose !== "sit") {
+        const dx = this.partner?.sprite.visible ? this.partner.x - av.x : 0;
+        this.dir = kind === "heart" && Math.abs(dx) > 6 && Math.abs(dx) < 130 ? (dx < 0 ? "left" : "right") : "down";
+      }
+      return;
+    }
+    if (e === "popcorn" && this.room?.id === "cinema-in") this.stage.popcorn(mine ? "me" : "mate", () => ({ x: av.x, y: av.y, depth: av.sprite.depth, visible: av.sprite.visible }));
     const t = this.add.text(av.x + av.side * 13, av.y - (av.side ? 14 : FRAME_H + 12), EMOJI[e] ?? "✨", { fontSize: "11px" }).setOrigin(0.5, 1).setDepth(9700).setResolution(4).setScale(0.3);
     this.tweens.add({ targets: t, scale: 1, duration: 200, ease: "Back.easeOut" });
     this.tweens.add({ targets: t, y: t.y - (av.side ? 6 : 15), alpha: 0, delay: 700, duration: 1500, ease: "Sine.easeIn", onUpdate: () => (t.x = av.x + av.side * 13), onComplete: () => t.destroy() });
-    if (e === "heart") this.burst(av.x, av.y - 18, "heart", 6);
-    if (e === "sparkle") this.burst(av.x, av.y - 18, "sparkle", 6);
-    if (e === "flower") this.burst(av.x, av.y - 18, "petal", 7);
-    audio.play(e === "heart" ? "heart" : e === "sparkle" ? "star" : "pop");
+    audio.play("pop");
+  }
+  private hint(av: Avatar, kind: Solo) {
+    const fx: Partial<Record<Solo, Fx>> = { heart: "hearts", laugh: "ha", sparkle: "spark", flower: "petals", shy: "hearts", sad: "tear", sleepy: "zz" }, f = fx[kind];
+    if (f) playFx(this, f, av.x, av.y - 28, f === "petals" ? 7 : f === "spark" ? 6 : 2, Math.floor(this.time.now));
+    audio.play(kind === "heart" ? "heart" : "pop");
+  }
+  /** Laughing, waving, being shy: the pose for this frame, unless the body is needed for something else. */
+  private express(av: Avatar, time: number, busy: boolean, sit: boolean, dir: Dir, near: Avatar | undefined, role: Role): Act | null {
+    const s = av.solo;
+    if (!s) return null;
+    const t = time - s.at, up = sit && dir === "up";
+    if (busy || t >= soloLength(s.kind)) { av.solo = null; return null; }
+    const dx = near?.sprite.visible ? near.x - av.x : 0, toward = Math.abs(dx) > 6 && Math.abs(dx) < 130 ? (Math.sign(dx) as -1 | 1) : 0;
+    const step = Math.floor(t / 50) * 50;
+    if (step !== s.step) { s.step = step; s.rig = solo(s.kind, step, { up, sit, toward }); }
+    SOLO_CUES[s.kind].forEach((c, i) => {
+      if (c.at <= s.heard || c.at > t || t - c.at > 700 || (up && c.fx === "tear")) return;
+      if (c.fx) playFx(this, c.fx, av.x + (c.fx === "fly" ? toward * 8 : c.x ?? 0), av.y + (c.y ?? 0) + (sit ? 3 : 0), c.n ?? 1, Math.floor(s.at) + i, c.fx === "fly" && toward ? { x: near!.x - toward * 5, y: near!.y - 18 } : null);
+      if (c.sfx) audio.play(c.sfx === "laugh" || c.sfx === "giggle" ? (role === "host" ? "laugh" : "giggle") : c.sfx);
+    });
+    s.heard = t;
+    const depth = av.y + (sit ? (up ? 2 : 9) : 0);
+    return s.rig && { rig: s.rig, at: { far: depth - 0.4, body: depth, near: depth + 0.4 }, ground: !sit };
   }
 
   private burst(x: number, y: number, key: string, n: number) {
@@ -400,6 +448,7 @@ class WorldScene extends Phaser.Scene {
   /* --------------------------------------------------------------- couple */
 
   private toggleSit(): "sat" | "stood" | "busy" {
+    if (this.link) { this.b.reaction.leave(); this.wrapUp(); }
     const { x, y } = this.me;
     if (this.pose === "sit") {
       const to = nearestFree(this.seat?.stand ?? { x, y });
@@ -460,7 +509,7 @@ class WorldScene extends Phaser.Scene {
   /** Once seated, a narrow screen settles on the film instead of following the player. */
   private cinemaCamera() {
     if (this.room?.id !== "cinema-in") return;
-    const cam = this.cameras.main, r = this.room, want = this.pose === "sit" && cam.width / cam.zoom < r.w + 12;
+    const cam = this.cameras.main, r = this.room, want = this.settled && cam.width / cam.zoom < r.w + 12;
     if (want !== this.centred) {
       this.centred = want;
       const x = cam.scrollX;
@@ -482,51 +531,48 @@ class WorldScene extends Phaser.Scene {
     link.onFrame();
   }
 
-  private unlink() {
-    if (!this.link) return;
-    const follower = this.link.role === "b";
-    this.link = null;
-    if (this.pose.startsWith("link")) this.pose = "none";
-    if (follower) { const f = nearestFree(this.me); this.me.x = f.x; this.me.y = f.y; }
-    this.b.wake();
-  }
-
-  /** Both clients call this with the same anchor and server time, so the two characters align by construction. */
-  private playCouple(kind: CoupleKind, initiator: boolean, ax: number, ay: number, at: number) {
-    if (roomAt({ x: ax, y: ay }) !== this.room) return;
-    this.unlink();
-    this.seat = null;
-    const off = kind === "hug" ? 6 : 10, side = initiator ? "a" : "b", now = this.time.now;
-    this.pose = `${kind}-${side}`;
-    this.dir = kind === "hands" ? "down" : initiator ? "right" : "left";
-    this.tweens.killTweensOf(this.me);
-    this.tweens.add({ targets: this.me, x: ax + (initiator ? -off : off), y: ay, duration: 320, ease: "Sine.easeInOut" });
-    if (kind === "hug") {
-      this.poseUntil = now + HUG_MS;
-      for (const d of [420, 1700, 3000]) this.time.delayedCall(d, () => { if (this.pose.startsWith("hug")) { this.burst(ax, ay - 20, "heart", 5); audio.play("heart"); } });
-    } else if (kind === "hands") {
-      // A short look at each other, then they simply walk hand in hand until someone lets go.
-      this.poseUntil = now + 1300;
-      this.time.delayedCall(350, () => { this.burst(ax, ay - 20, "heart", 4); audio.play("heart"); });
-    } else if (kind === "dance") {
-      this.dance = { start: at + 900, ax, ay, lead: initiator };
-      this.poseUntil = now + Math.max(2000, at + 900 + DANCE_MS - this.b.serverNow());
-      this.time.addEvent({ delay: 600, repeat: 14, callback: () => { if (!this.dance) return; const s = this.add.image(ax + (Math.random() - 0.5) * 34, ay - 26, "note").setDepth(9700); this.tweens.add({ targets: s, y: s.y - 16, alpha: 0, duration: 1300, onComplete: () => s.destroy() }); audio.play("bell"); } });
+  /** It ended, for whatever reason: both are ordinary walkers again, standing somewhere sensible. */
+  private wrapUp() {
+    const shot = this.acting, { x, y } = this.me;
+    this.acting = null; this.link = null; this.push = 0;
+    audio.endSong();
+    if (!shot) return;
+    this.pose = "none";
+    const { kind, stage } = shot.duet, seated = shot.me.act?.ground === false;
+    if (seated || (kind === "comfort" && shot.t > lengthOf(kind, stage) - 500)) {
+      // They stay next to each other, until somebody feels like walking. Stopping early does not push anybody off a bench.
+      const far = (s: Point) => Math.hypot(s.x - x, s.y - y), seat = seatsHere(this.me).filter((s) => far(s) < 9).sort((a, b) => far(a) - far(b))[0] ?? null;
+      this.seat = seat; this.pose = "sit"; this.dir = seat?.dir ?? "down";
+      if (seat) { this.me.x = seat.x; this.me.y = seat.y; this.me.glideFrom(x, y); }
     } else {
-      this.poseUntil = now + FLOWER_MS;
-      const rose = this.add.image(ax - 5, ay - 8, "rose").setOrigin(0.5, 1).setDepth(ay + 2);
-      this.tweens.add({ targets: rose, x: ax + 4, y: ay - 10, delay: 1000, duration: 800, ease: "Sine.easeInOut" });
-      this.time.delayedCall(1900, () => { this.burst(ax + 6, ay - 22, "heart", 7); audio.play("heart"); });
-      this.time.delayedCall(FLOWER_MS, () => rose.destroy());
+      const to = nearestFree(this.me);
+      this.me.x = to.x; this.me.y = to.y; this.me.glideFrom(x, y);
     }
     this.b.wake();
+  }
+  /** Sitting, or leaning on somebody on the same bench: the film, the stars and the camera treat both alike. */
+  private get settled() {
+    return this.pose === "sit" || (this.pose.startsWith("comfort-") && this.acting?.me.act?.ground === false);
+  }
+  /** Whoever opens a door while walking hand in hand goes first; the other one follows. */
+  private goFirst() {
+    if (this.link && !this.link.leads) this.b.reaction.takeLead();
+  }
+  /** Adds or removes the rose in somebody's hair, on the walking sheet too. */
+  private dress(av: Avatar, key: string, look: Appearance, wear: boolean) {
+    if (av.wear === wear) return;
+    av.wear = wear;
+    makeCharacterSheet(this, key, look, wear);
+    this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
+    av.sprite.setTexture(key, 0);
   }
 
   /* ----------------------------------------------------------------- loop */
 
   update(time: number, delta: number) {
-    const b = this.b, dt = Math.min(delta, 50) / 1000;
+    const b = this.b, dt = Math.min(delta, 50) / 1000, now = b.now();
     this.lookUp(dt);
+    this.makeRoom(dt);
     if (b.world !== this.seen) this.applyWorld(b.world);
     const p = b.partner, sameRoom = !!p && p.online && roomAt(p) === this.room;
 
@@ -543,32 +589,43 @@ class WorldScene extends Phaser.Scene {
     if (b.joystick.x || b.joystick.y) { ix = b.joystick.x; iy = b.joystick.y; }
     const wantsMove = !b.uiOpen && Math.abs(ix) + Math.abs(iy) > 0.15;
 
-    if (this.pose.startsWith("hands-") && time > this.poseUntil) {
-      // The look is over: from here they walk hand in hand until someone lets go.
-      const role = this.pose === "hands-a" ? "a" : "b";
-      this.link = { role, since: time, lost: 0, ox: 20, oy: 0 }; // the follower stands on the right
-      this.pose = `link-${role}`;
-      b.wake();
-    } else if (this.pose.includes("-") && !this.link && time > this.poseUntil) {
-      this.pose = "none"; this.dance = null;
-      const f = nearestFree(this.me); this.me.x = f.x; this.me.y = f.y;
-      b.wake();
-    }
-    if (this.pose === "work" && (time > this.workUntil || wantsMove)) this.pose = "none";
-    if (this.pose === "sit" && wantsMove) this.toggleSit();
-    // The follower lets go simply by walking away; the leader keeps walking.
-    if (this.link?.role === "b" && wantsMove && time - this.link.since > 500) this.unlink();
-    if (this.link) {
-      const mate = sameRoom && p!.pose === (this.link.role === "a" ? "link-b" : "link-a");
-      this.link.lost = mate ? 0 : this.link.lost + delta;
-      if (this.link.lost > (time - this.link.since < 4000 ? 3500 : 900)) this.unlink();
+    // --- shared reactions: one plan and one clock for both screens
+    const shot = this.acts.frame(now, this.me, this.partner?.sprite.visible ? this.partner : null);
+    const linked = shot?.phase === "link", staged = !!shot && !linked, leads = linked && shot.leads;
+    if (!shot && this.acting) this.wrapUp();
+    if (shot && this.acting?.duet.id !== shot.duet.id) { this.link = null; this.me.solo = null; this.push = wantsMove ? -900 : 0; b.wake(); }
+    this.acting = shot;
+    if (staged) {
+      this.seat = null; this.walk = null;
+      this.pose = shot.phase === "act" ? `${shot.duet.kind}-${shot.side}` : "none";
+      // A fresh press walks away and ends it for both. A key still held from before does not count.
+      this.push = wantsMove ? this.push + Math.min(delta, 50) : 0;
+      if (this.push > 160) b.reaction.leave();
+    } else if (linked) {
+      const at = this.partner?.sprite.visible ? { x: this.partner.x - this.me.x, y: this.partner.y - this.me.y } : { x: leads ? 11 : -11, y: 0 }, k = leads ? 1 : -1;
+      this.link ??= { leads, ox: at.x * k, oy: at.y * k, lost: 0, doubt: 0 };
+      if (this.link.leads !== leads) Object.assign(this.link, { leads, ox: -this.link.ox, oy: -this.link.oy });
+      this.pose = leads ? "link-a" : "link-b"; this.seat = null; this.walk = null;
+      // Either of them can lead: whoever starts walking.
+      if (!leads && wantsMove && !p?.moving) b.reaction.takeLead();
+      // Through a door hand in hand: the follower arrives right beside.
+      if (!leads && p?.online && roomAt(p) !== this.room) { const s = nearestFree({ x: p.x + 11, y: p.y }); this.teleport(s.x, s.y, p.dir); }
+      this.link.lost = sameRoom ? 0 : this.link.lost + delta;
+      if (this.link.lost > 6000 || performance.now() - b.syncedAt > 9000) b.reaction.leave();
+    } else {
+      if (this.pose === "work" && (time > this.workUntil || wantsMove)) this.pose = "none";
+      if (this.pose === "sit" && wantsMove) this.toggleSit();
     }
 
     const wasMoving = this.moving;
     this.moving = false;
-    const free = this.pose === "none" || this.pose === "link-a";
+    const free = leads || (!shot && this.pose === "none");
     if (this.walk && (wantsMove || this.pose !== "none")) this.walk = null;
-    if (this.walk) this.stroll(delta);
+    if (staged) {
+      const m = shot.me;
+      this.me.x = m.x; this.me.y = m.y; this.dir = m.dir; this.moving = m.moving;
+      if (m.moving) this.footsteps(delta);
+    } else if (this.walk) this.stroll(delta);
     else if (free && wantsMove) {
       const len = Math.hypot(ix, iy) || 1, mag = Math.min(1, len), x0 = this.me.x, y0 = this.me.y;
       // Small fixed steps: a slow phone walks exactly as fast as a fast one, and never through a wall.
@@ -586,8 +643,8 @@ class WorldScene extends Phaser.Scene {
     const link = b.cinema, here = this.room?.id === "cinema-in", showing = !!link.view?.show;
     link.inside = here;
     link.mateInside = !!p?.online && roomAt(p)?.id === "cinema-in";
-    link.mateSeated = link.mateInside && p!.pose === "sit";
-    link.seated = here && this.pose === "sit";
+    link.mateSeated = link.mateInside && plainPose(p!.pose) === "sit";
+    link.seated = here && this.settled;
     const wide = this.cameras.main.width / this.cameras.main.zoom >= 300;
     const talk = (a: Avatar, seated: boolean) => {
       const watching = here && showing && seated;
@@ -595,68 +652,74 @@ class WorldScene extends Phaser.Scene {
       a.hush = watching && !wide;
       a.ceiling = CINEMA_SCREEN.y + CINEMA_SCREEN.h + 2;
     };
-    talk(this.me, this.pose === "sit");
-    if (this.partner) talk(this.partner, sameRoom && p!.pose === "sit");
-    audio.duck(here && showing);
+    talk(this.me, this.settled);
+    if (this.partner) talk(this.partner, sameRoom && plainPose(p!.pose) === "sit");
+    const dancing = staged && shot.duet.kind === "dance", film = here && showing;
+    audio.duck(film || (dancing && audio.songOn));
+    if (dancing && shot.t >= 0 && !film) audio.song(shot.t);
 
     // --- partner
-    const step = this.dance ? b.serverNow() - this.dance.start : 0;
-    if (p && sameRoom) {
+    if (p && (sameRoom || staged)) {
       const key = JSON.stringify([p.name, p.appearance]);
       if (!this.partner || this.partnerKey !== key) {
         this.partner?.destroy();
         this.partnerKey = key;
         makeCharacterSheet(this, "char-partner", p.appearance);
         this.textures.get("char-partner").setFilter(Phaser.Textures.FilterMode.NEAREST);
-        this.partner = new Avatar(this, "char-partner", p.name, p.x, p.y, false);
+        this.partner = new Avatar(this, "char-partner", p.name, p.x, p.y, false, p.appearance);
         this.lastEmoteAt = p.emoteAt; // don't replay old emotes
       }
-      const av = this.partner;
+      const av = this.partner, theirs = other(b.me.role), pose = plainPose(p.pose);
       const appeared = !av.sprite.visible;
       av.setShown(true);
-      const d = Math.hypot(p.x - av.x, p.y - av.y);
-      const linkedToMe = this.link?.role === "a" && p.pose === "link-b", dancing = this.dance && p.pose.startsWith("dance");
-      let frame: string, dir = p.dir;
-      if (dancing) {
-        const s = danceAt(step, !this.dance!.lead);
-        const k = 1 - Math.pow(0.00001, dt);
-        av.x += (this.dance!.ax + s.x - av.x) * k; av.y += (this.dance!.ay + s.y - av.y) * k; frame = s.frame;
-      } else if (linkedToMe) {
-        this.followOffset(this.me, this.dir, dt);
-        av.x = this.me.x + this.link!.ox; av.y = this.me.y + this.link!.oy;
-        dir = this.dir; frame = av.frameFor("none", dir, this.moving, time);
+      this.dress(av, "char-partner", p.appearance, wearsBloom(b.reaction.view, theirs, now));
+      let frame: string, dir = p.dir, act: Act | null = null;
+      if (staged) {
+        const m = shot.mate;
+        av.x = m.x; av.y = m.y; dir = m.dir; act = m.act;
+        frame = av.frameFor("none", dir, m.moving, now);
+      } else if (leads) {
+        this.followOffset(this.me, this.dir, dt, p.x - this.me.x);
+        const { ox, oy } = this.link!;
+        av.x = this.me.x + ox; av.y = this.me.y + oy;
+        dir = this.dir; frame = av.frameFor("none", dir, this.moving, now);
+        act = this.acts.linked("mate", now, dir, this.moving, av, { x: -ox, y: -oy });
       } else {
+        const d = Math.hypot(p.x - av.x, p.y - av.y);
         if (d > 140 || appeared) { av.x = p.x; av.y = p.y; }
         else {
-          const seated = p.pose === "sit" && d > 3;
+          const seated = pose === "sit" && d > 3;
           if (seated) { const ox = av.x, oy = av.y; av.x = p.x; av.y = p.y; av.glideFrom(ox, oy); }
           else { const k = 1 - Math.pow(0.0005, dt); av.x += (p.x - av.x) * k; av.y += (p.y - av.y) * k; }
         }
-        frame = av.frameFor(p.pose.startsWith("link") ? "none" : p.pose, dir, p.moving || (d > 1.4 && !p.pose.includes("-") && p.pose !== "sit"), time);
+        frame = av.frameFor(pose, dir, p.moving || (d > 1.4 && pose !== "sit"), linked ? now : time);
+        if (linked) act = this.acts.linked("mate", now, dir, p.moving, av, { x: this.link!.ox, y: this.link!.oy });
       }
-      av.render(frame, p.pose, dir, time, dt, (!p.pose.includes("-") || p.pose.startsWith("link")) && !(here && showing && p.pose === "sit"));
+      act ??= this.express(av, time, !!shot || p.moving, pose === "sit", dir, this.me, theirs);
+      av.render(frame, staged ? "none" : pose, dir, time, dt, !shot && !(here && showing && pose === "sit"), act);
       this.tint(av);
       if (p.emoteAt > this.lastEmoteAt && p.emote) { this.lastEmoteAt = p.emoteAt; this.showEmote(false, p.emote); }
     } else this.partner?.setShown(false);
 
     // --- me
-    let frame = this.me.frameFor(this.pose.startsWith("link") ? "none" : this.pose, this.dir, this.moving, time);
-    if (this.dance) {
-      const s = danceAt(step, this.dance.lead), k = 1 - Math.pow(0.00001, dt);
-      if (step > 0) { this.me.x += (this.dance.ax + s.x - this.me.x) * k; this.me.y += (this.dance.ay + s.y - this.me.y) * k; frame = s.frame; }
-    } else if (this.link?.role === "b" && this.partner && sameRoom) {
-      this.followOffset(this.partner, p!.dir, dt);
-      this.me.x = this.partner.x + this.link.ox; this.me.y = this.partner.y + this.link.oy;
-      this.dir = p!.dir; this.moving = p!.moving;
-      frame = this.me.frameFor("none", this.dir, this.moving, time);
-      if (this.moving) this.footsteps(delta);
+    this.dress(this.me, "char-me", b.me.appearance, wearsBloom(b.reaction.view, b.me.role, now));
+    let act = staged ? shot.me.act : null;
+    if (linked && this.partner?.sprite.visible) {
+      if (!leads) {
+        this.followOffset(this.partner, p!.dir, dt);
+        this.me.x = this.partner.x + this.link!.ox; this.me.y = this.partner.y + this.link!.oy;
+        this.dir = p!.dir; this.moving = p!.moving;
+        if (this.moving) this.footsteps(delta);
+      }
+      const k = leads ? 1 : -1;
+      act = this.acts.linked("me", now, this.dir, this.moving, this.me, { x: this.link!.ox * k, y: this.link!.oy * k });
     }
+    act ??= this.express(this.me, time, !!shot || this.moving, this.pose === "sit", this.dir, this.partner, b.me.role);
+    const frame = this.me.frameFor(shot ? "none" : this.pose, this.dir, this.moving, shot ? now : time);
     const gap = this.partner?.sprite.visible ? Math.hypot(this.partner.x - this.me.x, this.partner.y - this.me.y) : 999;
-    this.me.render(frame, this.pose, this.dir, time, dt, gap > 44 && gap < 900 && !(showing && link.seated));
+    this.me.render(frame, shot ? "none" : this.pose, this.dir, time, dt, gap > 44 && gap < 900 && !(showing && link.seated), act);
     this.tint(this.me);
-    const held = !!this.link && !!this.partner?.sprite.visible && p?.pose.startsWith("link") === true;
-    this.hands.setVisible(held);
-    if (held) this.hands.setPosition(Math.round((this.me.x + this.partner!.x) / 2), Math.round((this.me.y + this.partner!.y) / 2) - 9).setDepth(Math.max(this.me.y, this.partner!.y) + 1);
+    if (b.probe) b.probe = { at: Date.now(), id: shot?.duet.id ?? 0, kind: shot?.duet.kind ?? null, phase: shot?.phase ?? "free", t: shot ? Math.round(shot.t) : 0, me: [this.me.x, this.me.y], mate: this.partner?.sprite.visible ? [this.partner.x, this.partner.y] : null };
     if (this.moving !== wasMoving) b.wake();
 
     // --- zones and HUD
@@ -670,22 +733,26 @@ class WorldScene extends Phaser.Scene {
       this.soundscape();
     }
     b.local = { x: this.me.x, y: this.me.y, dir: this.dir, moving: this.moving, pose: this.pose, zone: this.lastZone || this.zoneNow() };
-    const bothSitting = this.pose === "sit" && sameRoom && p!.pose === "sit" && gap < 60;
+    const bothSitting = this.settled && sameRoom && plainPose(p!.pose) === "sit" && gap < 60;
     const star = this.room?.id === "vista" ? shootingStar(b.serverNow()) : null;
-    b.hud = { action: actionAt(this.me), near: sameRoom && gap <= 56, sitting: this.pose === "sit", bothSitting, linked: !!this.link, canSit: this.pose === "none" && !!seatNear(this.me, p?.online && p.pose === "sit" ? p : null, 40), star: star?.recent ? star.id : 0 } satisfies HudState;
+    b.hud = { action: actionAt(this.me), near: sameRoom && gap <= 56, sitting: this.pose === "sit", bothSitting, linked, playing: staged ? shot.duet.kind : null, canSit: this.pose === "none" && !!seatNear(this.me, p?.online && p.pose === "sit" ? p : null, 40), star: star?.recent ? star.id : 0 } satisfies HudState;
 
     this.environment(time, delta, dt, bothSitting, star);
     this.cinemaCamera();
   }
 
-  private followOffset(leader: Point, dir: Dir, dt: number) {
-    const l = this.link!, t = linkTarget(leader, dir), k = 1 - Math.pow(0.0008, dt);
-    // Swing around the leader instead of passing through them when the side changes.
-    const swing = Math.sign(t.x) !== Math.sign(l.ox) && t.x !== 0 ? 5 : 0;
-    l.ox += (t.x - l.ox) * k; l.oy += (t.y + swing - l.oy) * k;
+  /** `seen`: how far to the side the other screen says the follower is. */
+  private followOffset(leader: Point, dir: Dir, dt: number, seen = 0) {
+    const l = this.link!, here = l.ox < 0 ? -1 : 1;
+    // A quick turn can be missed between two syncs. If both screens disagree for a while, the follower's own one is right.
+    l.doubt = Math.abs(seen) > 6 && Math.sign(seen) !== here ? l.doubt + dt : 0;
+    const t = linkTarget(leader, dir, l.doubt > 0.7 ? (-here as 1 | -1) : here), k = 1 - Math.pow(0.0008, dt);
+    // When they do change sides, the follower passes behind the leader instead of through them.
+    const cross = t.x !== 0 && Math.sign(t.x) !== here && Math.abs(l.ox) > 1 ? (blocked({ x: leader.x, y: leader.y - 8 }) ? 7 : -9) : 0;
+    l.ox += (t.x - l.ox) * k; l.oy += (t.y + cross - l.oy) * k;
   }
   private tint(a: Avatar) {
-    if (this.room?.id === "vista") a.sprite.setTint(0xb9bdf2); else a.sprite.clearTint();
+    a.tint(this.room?.id === "vista" ? 0xb9bdf2 : null);
   }
   private footsteps(delta: number) {
     this.stepTimer += delta;
