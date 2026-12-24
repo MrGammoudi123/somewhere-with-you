@@ -1,4 +1,5 @@
 "use client";
+import { gameRequest } from "@/lib/game-request";
 import { useEffect, useRef, useState } from "react";
 import type { Appearance } from "@/db/schema";
 import { renderCharacterPreview } from "@/game/character";
@@ -44,7 +45,7 @@ export default function Creator({ initialName, initial, onDone, onCancel }: { in
     setBusy(true);
     setErr("");
     try {
-      const r = await fetch("/api/me", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, appearance: a }) });
+      const r = await gameRequest("/api/me", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, appearance: a }) });
       if (r.ok) return onDone();
       setErr(((await r.json().catch(() => ({}))) as { error?: string }).error ?? T.err.generic);
     } catch {

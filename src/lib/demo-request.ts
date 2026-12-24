@@ -13,7 +13,7 @@ import { alongRoute, walkPath, WALK_SPEED } from "@/game/reaction-plan";
 import { LOVE_SEATS, nearestFree, roomAt, ROOMS } from "@/game/rooms";
 import { errText, T } from "@/i18n/tn";
 import { applyAct, emptyWorld, other, viewFor, type Act, type Role } from "./activities";
-import { aiBookshopGoal, applyBookshop, emptyBookshop, tickBookshop, viewBookshop, type BookshopCmd, type BookshopState } from "./bookshop";
+import { aiBookshopGoal, applyBookshop, applyBookshopOnce, atStation, emptyBookshop, tickBookshop, viewBookshop, type BookshopCmd, type BookshopState } from "./bookshop";
 import { applyCinema, emptyCinema, parseEnvelope, viewCinema, type CinemaCommand, type CinemaState } from "./cinema";
 import { MIDNIGHT_AT, REHEARSAL_MS, type MidnightState } from "./midnight";
 import { applyReaction, duetTime, emptyReaction, isLive, parseReaction, partOf, tendReaction, viewReaction, type Body, type ReactionCommand } from "./reactions";
@@ -24,7 +24,7 @@ export const DEMO: Record<Role, { name: string; appearance: Appearance }> = {
   guest: { name: "Eya", appearance: { skin: "#f4cfb0", hair: "#5a2e2e", hairStyle: "long", outfit: "#e0709a" } },
 };
 /** Buttons of the review panel. */
-export type DemoPress = "pause" | "play" | "skip" | "spawn-guest" | { perform: Kind } | { ask: Kind } | { answers: boolean } | { tour: readonly Kind[] };
+export type DemoPress = "pause" | "play" | "skip" | "spawn-guest" | "order" | "drop" | { perform: Kind } | { ask: Kind } | { answers: boolean } | { tour: readonly Kind[] };
 export type DemoWindow = Window & { __swyDemo?: DemoServer };
 
 type Walker = { x: number; y: number; dir: Dir; zone: string; pose: string; moving: boolean; emote: string | null; emoteAt: number; seen: number };
@@ -62,12 +62,24 @@ export class DemoServer {
   private restUntil = 0;
   private placed = false;
 
+  /** Review switches. They arrive in the address so that they survive a teleport. */
+  private absent = false;
+  private offlineUntil = 0;
+
   constructor(private duo = false) {
+    const q = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
+    this.absent = q.get("partner") === "off";
+    this.letter = "Hedha message tajriba (demo). El message el 7a9i9i mazel mkhabbi 🤍";
+    const mid = q.get("mid");
+    if (mid === "rehearsal") { this.eventAt = Date.now() + REHEARSAL_MS; this.lit = { host: false, guest: false }; }
+    else if (mid === "locked") { this.eventAt = Date.now() + 36 * 3_600_000; this.lit = { host: false, guest: false }; }
     if (typeof window !== "undefined" && !duo) window.addEventListener("swy-demo-partner", (e) => this.press((e as CustomEvent<DemoPress>).detail));
   }
 
   private press(p: DemoPress) {
     const now = Date.now(), filmId = this.screen.film?.id;
+    if (p === "drop") { this.offlineUntil = now + 8000; return; }
+    if (p === "order") return this.playOrder();
     if (p === "spawn-guest") {
       applyBookshop(this.shop, { type: "spawn_now" }, { role: "guest", now });
       return;
@@ -81,6 +93,19 @@ export class DemoServer {
     } else if ("answers" in p) this.says = p.answers;
     else if ("ask" in p) this.command(other(this.activeRole()), { type: "invite", kind: p.ask }, now);
     else { const me = this.activeRole(); this.says = true; this.tour = "tour" in p ? [...p.tour] : [p.perform]; this.restUntil = 0; if (this.reaction.duet) this.command(me, { type: "stop", id: this.reaction.duet.id }, now); }
+  }
+
+  /** One whole order, step by step, through the real shop rules, played by the other shopkeeper. */
+  private playOrder() {
+    const role = other(this.activeRole());
+    const run = (cmd: BookshopCmd) => applyBookshop(this.shop, cmd, { role, now: Date.now() });
+    this.shop.hands[role] = null;
+    if (!this.shop.customers.some((c) => c.phase === "waiting" || c.phase === "browsing" || c.phase === "entering")) run({ type: "spawn_now" });
+    const c = this.shop.customers.find((x) => x.phase === "waiting" || x.phase === "browsing" || x.phase === "entering");
+    if (!c) return;
+    const steps: BookshopCmd[] = [{ type: "welcome", customerId: c.id }, ...c.items.map((item) => ({ type: "pick" as const, item })),
+      ...(c.wantWrap ? [{ type: "wrap" as const, bow: "rose" as const }] : []), { type: "serve", customerId: c.id }, { type: "checkout", customerId: c.id, given: c.paid - c.total }];
+    steps.forEach((cmd, i) => setTimeout(() => run(cmd), i * 1800));
   }
 
   /* ------------------------------------------------------------ reactions */
@@ -183,8 +208,12 @@ export class DemoServer {
   private midnight(): MidnightState { return { mode: "rehearsal", realAt: MIDNIGHT_AT, eventAt: this.eventAt, serverNow: Date.now(), lit: { ...this.lit } }; }
 
   async request(role: Role, path: string, init?: RequestInit): Promise<Response> {
+    if (Date.now() < this.offlineUntil) throw new TypeError("review: connection dropped");
     const now = Date.now(), body = typeof init?.body === "string" ? JSON.parse(init.body) : {}, method = init?.method ?? "GET", me = this.who[role], mate = this.who[other(role)];
     switch (path) {
+      case "/api/auth/login": return String(body.code ?? "").trim().length >= 4 ? json({ ok: true }) : json({ error: T.err.badCode }, 401);
+      case "/api/auth/logout": return json({ ok: true });
+      case "/api/me": return json({ ok: true });
       case "/api/world/midnight":
         if (method === "POST") {
           if (body.action === "start") { this.eventAt = now + REHEARSAL_MS; this.lit = { host: false, guest: false }; }
@@ -198,7 +227,8 @@ export class DemoServer {
           if (!this.duo) this.reply = { emote: body.emote === "sad" ? "comfort" : ECHO[body.emote] ?? "wave", at: now + (body.emote === "sad" ? 2600 : 1500) };
         }
         tickBookshop(this.shop, now);
-        if (!this.duo) this.simulate(now, role);
+        if (!this.duo && !this.absent) this.simulate(now, role);
+        if (this.absent && !this.duo) mate.seen = 0;
         const online = now - mate.seen < PARTNER_TIMEOUT_MS;
         this.reaction = tendReaction(this.reaction, { now, online: { [role]: true, [other(role)]: online } as Record<Role, boolean> }).state;
         const partner: PartnerState = { ...DEMO[other(role)], online, x: mate.x, y: mate.y, dir: mate.dir, moving: mate.moving, pose: mate.pose, zone: this.duo ? mate.zone : me.zone, emote: mate.emote, emoteAt: mate.emoteAt };
@@ -227,7 +257,9 @@ export class DemoServer {
         return out.ok ? json({ ok: true, ...reply }) : json({ error: errText(out.error), code: out.error, ...reply }, 409);
       }
       case "/api/world/bookshop": {
-        const out = applyBookshop(this.shop, body as BookshopCmd, { role, now });
+        const { cmdId: id, x, y, ...cmd } = body;
+        if (typeof x === "number" && !atStation(cmd as BookshopCmd, { x, y })) return json({ error: T.err.far, code: "far" }, 409);
+        const out = applyBookshopOnce(this.shop, cmd as BookshopCmd, id ?? null, { role, now });
         return out.ok
           ? json({ ok: true, event: out.event, bookshop: viewBookshop(this.shop) })
           : json({ error: T.err.generic, code: out.error, bookshop: viewBookshop(this.shop) }, 409);

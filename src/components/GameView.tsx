@@ -6,7 +6,9 @@ import { audio } from "@/game/audio";
 import { EMOJI, GameBridge, type HudState } from "@/game/bridge";
 import type { Kind } from "@/game/choreography";
 import { GALLERY_DOOR, inGallery, type FrameId } from "@/game/gallery";
-import { NetClient, type ChatMsg } from "@/game/net";
+import { NetClient, type ChatMsg, type NetStatus } from "@/game/net";
+import { usePrefs } from "@/lib/prefs";
+import { Away, ComfortSettings } from "./Comfort";
 import { nearestFree, roomAt, ROOMS, type RoomId } from "@/game/rooms";
 import { T } from "@/i18n/tn";
 import { emptyWorld, other, viewFor, type Role, type WorldView } from "@/lib/activities";
@@ -31,7 +33,7 @@ export type Info = {
   position: { x: number; y: number; dir: "up" | "down" | "left" | "right" } | null;
   relationship?: { startDate: string; serverNow: number; sample?: boolean } | null;
 };
-type Panel = "relationship" | "journal" | "deck" | "decor" | "book" | "surprise" | "films" | "upgrades" | "eya-note" | FrameId;
+type Panel = "comfort" | "relationship" | "journal" | "deck" | "decor" | "book" | "surprise" | "films" | "upgrades" | "eya-note" | FrameId;
 const FRAMES: readonly string[] = ["library", "pizza", "months"];
 const IDLE: HudState = { action: null, near: false, sitting: false, bothSitting: false, linked: false, playing: null, canSit: false, star: 0 };
 const noChange = () => () => {};
@@ -76,7 +78,7 @@ function Joystick({ onMove }: { onMove: (x: number, y: number) => void }) {
   return (
     <div ref={base} aria-label={T.joystick} className="chip relative h-32 w-32 touch-none select-none opacity-90"
       onPointerDown={(e) => { active.current = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); update(e); }}
-      onPointerMove={(e) => active.current === e.pointerId && update(e)} onPointerUp={end} onPointerCancel={end}>
+      onPointerMove={(e) => active.current === e.pointerId && update(e)} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
       <svg aria-hidden="true" viewBox="0 0 16 16" shapeRendering="crispEdges" className="absolute inset-0 h-full w-full"><path fill="#6f5aa6" d="M7 1h2v1H7zM6 2h4v1H6zM7 14h2v1H7zM6 13h4v1H6zM1 7h1v2H1zM2 6h1v4H2zM14 7h1v2h-1zM13 6h1v4h-1z" /></svg>
       <div className="btn btn-primary !pointer-events-none !absolute left-1/2 top-1/2 !m-0 h-12 w-12" style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))` }} />
     </div>
@@ -92,7 +94,7 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
   const role = info.me.role, mateRole = other(role);
 
   const [zone, setZone] = useState<{ id: string; n: number } | null>(null);
-  const [status, setStatus] = useState<"online" | "reconnecting">("online");
+  const [status, setStatus] = useState<NetStatus>("online");
   const [partnerHere, setPartnerHere] = useState(false);
   const [mate, setMate] = useState(info.partner?.name ?? T.status.partner);
   const [log, setLog] = useState<ChatMsg[]>([]);
@@ -119,6 +121,8 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
   const together = useSyncExternalStore(engine?.bridge.reaction.subscribe ?? noChange, () => engine?.bridge.reaction.view ?? null, () => null);
   const shopView = useSyncExternalStore(engine?.bridge.bookshop.subscribe ?? noChange, () => engine?.bridge.bookshop.view ?? null, () => null);
   const entering = useRef(false);
+  const prefs = usePrefs();
+  const [bare, setBare] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const say = useCallback((t: string) => {
@@ -294,6 +298,23 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
     } catch { setText(t); say(T.chat.fail); }
   }
 
+  // A gentle word when the connection comes back, and when the other one arrives.
+  const lost = useRef(false), there = useRef(false), arrivedAt = useRef(0), mountedAt = useRef(0);
+  useEffect(() => { mountedAt.current = Date.now(); }, []);
+  useEffect(() => {
+    if (status === "reconnecting") lost.current = true;
+    else if (status === "online" && lost.current) { lost.current = false; say(T.status.restored); }
+  }, [status, say]);
+  useEffect(() => {
+    if (partnerHere && !there.current && Date.now() - arrivedAt.current > 120_000) {
+      arrivedAt.current = Date.now();
+      // Found them already here, or they walked in while you were: two different moments.
+      say(Date.now() - mountedAt.current < 8000 ? T.reunion.waitingForYou(mate) : T.reunion[mateRole](mate));
+      audio.play("heart");
+    }
+    there.current = partnerHere;
+  }, [partnerHere, mate, mateRole, say]);
+
   async function enter(room: RoomId) {
     const b = bridge.current;
     if (!b?.scene || entering.current) return;
@@ -388,7 +409,7 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
   if (hud.playing) context = <NowPlaying kind={hud.playing} onStop={letGo} />;
 
   return (
-    <div className={`fixed inset-0 overflow-hidden bg-[#14122a] ${inCinema ? "in-cinema" : ""}`} data-expanded={expanded || undefined}>
+    <div className={`fixed inset-0 overflow-hidden bg-[#14122a] ${inCinema ? "in-cinema" : ""}`} data-expanded={expanded || undefined} data-bare={bare || undefined}>
       <div ref={host} className="absolute inset-0" />
       {inCinema && engine && (
         <Cinema bridge={engine.bridge} net={engine.net} mate={mate} slot={slot} covered={!!panel || menu || !!ask || tray} expanded={expanded} onExpand={setExpanded}
@@ -396,9 +417,9 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
       )}
 
       {/* top bar */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-3 p-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
+      <div className="hud-top pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-3 p-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <div className="min-w-0">
-          {zoneInfo && !expanded && !(inCinema && showing) && !inLibrary && <div key={zone!.n} className={`zone-banner panel px-3 py-1.5 ${inCinema ? "mt-10" : ""}`}><p className="pixel-font text-base leading-tight text-[#ffe0a0]">{zoneInfo.name}</p><p className="text-xs text-[#ffeedd]/85">{zoneInfo.blurb}</p></div>}
+          {zoneInfo && !expanded && !(inCinema && showing) && !inLibrary && <div key={zone!.n} className={`zone-banner panel px-3 py-1.5 ${inCinema ? "mt-10" : ""}`}><p className="pixel-font text-base leading-tight text-[#ffe0a0]">{zoneInfo.name}</p><p lang="aeb-Latn" className="text-xs text-[#ffeedd]/85">{zoneInfo.blurb}</p></div>}
         </div>
         {inLibrary && shopView && (
           <div className="hidden min-w-0 flex-1 justify-center md:flex">
@@ -419,6 +440,8 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
               <Item icon="chat" label={showLog ? T.menu.chatOff : T.menu.chatOn} onClick={() => { setMenu(false); setShowLog((v) => !v); }} />
               <Item icon="music" label={sound.music ? T.menu.musicOff : T.menu.musicOn} onClick={() => { audio.setMusic(!audio.music); setSound({ music: audio.music, sfx: audio.sfxOn }); }} />
               <Item icon={sound.sfx ? "mute" : "sound"} label={sound.sfx ? T.menu.sfxOff : T.menu.sfxOn} onClick={() => { audio.setSfx(!audio.sfxOn); setSound({ music: audio.music, sfx: audio.sfxOn }); }} />
+              <Item icon="star" label={T.menu.hide} onClick={() => { setMenu(false); setTray(false); setBare(true); }} />
+              <Item icon="idea" label={T.comfort.title} onClick={() => { setMenu(false); setPanel("comfort"); }} />
               <Item icon="look" label={T.menu.look} onClick={() => { setMenu(false); onEditLook(); }} />
               <Item icon="door" label={T.menu.leave} onClick={onLogout} />
             </nav>
@@ -431,7 +454,7 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
           <BookshopHud view={shopView} role={role} net={net} say={say} onOpenUpgrades={() => setPanel("upgrades")} />
         </div>
       )}
-      {toast && !inCinema && <div role="status" className="panel rise pointer-events-none absolute left-1/2 top-[11.5rem] z-50 w-max max-w-[88vw] -translate-x-1/2 px-4 py-2 text-center text-sm font-bold">{toast}</div>}
+      {toast && !inCinema && <div role="status" className="game-toast panel rise pointer-events-none absolute left-1/2 top-[11.5rem] z-50 w-max max-w-[88vw] -translate-x-1/2 px-4 py-2 text-center text-sm font-bold">{toast}</div>}
 
       {/* reactions: somebody asks, I am waiting, or the other one looks sad */}
       {asked ? <AskCard key={asked.id} ask={asked} mate={mate} mateRole={mateRole} now={clock || asked.at} touch={touch} onAnswer={(yes) => void answer(yes)} />
@@ -467,7 +490,10 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
         </form>
       </div>
 
-      <Midnight role={role} names={names} zone={zoneId} bridge={bridge} source={midnight} quiet={inCinema && showing} hide={inLibrary} onSoon={inCinema ? say : undefined} />
+      {bare && <button className="btn btn-sm absolute right-2 top-[max(0.5rem,env(safe-area-inset-top))] z-30 !min-h-11 opacity-70" onClick={() => setBare(false)}>{T.menu.show}</button>}
+      {panel === "comfort" && <ComfortSettings onClose={() => setPanel(null)} />}
+      {(status === "paused" || status === "elsewhere") && <Away kind={status} onBack={() => { if (status === "elsewhere") net.current?.takeOver(); }} />}
+      <Midnight role={role} names={names} zone={zoneId} bridge={bridge} source={midnight} quiet={inCinema && showing} hide={inLibrary} onSoon={inCinema ? say : undefined} onLastMinute={say} />
       {panel === "relationship" && info.relationship && <Relationship startDate={info.relationship.startDate} now={clock || info.relationship.serverNow} names={[names.host, names.guest]} sample={info.relationship.sample} onClose={() => setPanel(null)} />}
       {panel === "journal" && <Journal onClose={() => setPanel(null)} />}
       {panel === "surprise" && <Surprise mate={mate} onClose={() => setPanel(null)} />}

@@ -4,6 +4,7 @@ import { players, presence, type Appearance } from "@/db/schema";
 import { T } from "@/i18n/tn";
 import { getMe, getPartner, publicPlayer } from "@/lib/auth";
 import { relationshipInfo } from "@/lib/relationship-server";
+import { crossSite, refused } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,7 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 
 /** Save name + appearance (the character creator). */
 export async function PUT(req: Request) {
+  if (crossSite(req)) return refused();
   const me = await getMe();
   if (!me) return Response.json({ error: T.err.unauthorized }, { status: 401 });
   const b = (await req.json().catch(() => ({}))) as { name?: string; appearance?: Appearance };

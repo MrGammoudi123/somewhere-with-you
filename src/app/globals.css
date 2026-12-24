@@ -183,3 +183,25 @@ canvas { image-rendering: pixelated; image-rendering: crisp-edges; image-renderi
 @keyframes drift { from { transform: translateY(-10vh) translateX(0); } to { transform: translateY(110vh) translateX(60px); } }
 .petal-fall { position: absolute; top: 0; width: 6px; height: 6px; background: #ffc9de; box-shadow: 3px 3px 0 0 #ff9cc0; animation: drift linear infinite; opacity: 0.85; }
 @media (prefers-reduced-motion: reduce) { .fadeup, .rise, .popin, .bob, .flick, .react-near, .petal-fall { animation-duration: 0.01s; animation-iteration-count: 1; } .petal-fall { display: none; } }
+
+/* ---------- comfort choices (this device only) ---------- */
+html.text-large { font-size: 118%; }
+html.calm *, html.calm *::before, html.calm *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+html.left-handed .hud-row { flex-direction: row-reverse; }
+/* Hide interface: the world and the two of you. The joystick stays, so you can still walk. */
+[data-bare] .hud-top, [data-bare] .hud-chat, [data-bare] .hud-log, [data-bare] .hud-ideas, [data-bare] .hud-row > :not(.hud-joystick) { visibility: hidden; }
+[data-bare] .hud-joystick { opacity: 0.45; }
+/* Fingers need room. */
+@media (pointer: coarse) {
+  .btn, .btn-icon { min-height: 44px; }
+  .btn-icon { min-width: 44px; }
+}
+
+/* The sky gets the screen: the top bar steps aside for the quiet moment and the fireworks. */
+:has(> [data-phase="quiet"]) > .hud-top, :has(> [data-phase="fireworks"]) > .hud-top { visibility: hidden; }
+
+/* iOS zooms the page into any field smaller than 16px. */
+@media (pointer: coarse) { .input, input, textarea, select { font-size: max(16px, 1rem); } }
+
+/* A message never sits on the countdown or its lantern button. */
+:has(.midnight-hud .panel) > .game-toast { top: auto; bottom: 11rem; }

@@ -8,6 +8,8 @@ import { EMOJI, type Dir, type GameBridge, type HudState } from "./bridge";
 import { FRAME_H, makeCharacterSheet } from "./character";
 import { lengthOf, solo, soloLength, SOLO_CUES, SOLOS, type Fx, type Solo } from "./choreography";
 import { BookshopStage } from "./bookshop-stage";
+import { Trail } from "./interp";
+import { getPrefs } from "@/lib/prefs";
 import { CinemaStage } from "./cinema-stage";
 import { linkTarget, shootingStar } from "./couple";
 import { COUNTER_ANCHORS, GALLERY, SHOP_SPOTS } from "./gallery";
@@ -46,6 +48,9 @@ class WorldScene extends Phaser.Scene {
   private b!: GameBridge;
   private me!: Avatar;
   private partner?: Avatar;
+  private trail = new Trail();
+  private reunionAt = -1e9;
+  private trailed: unknown = null;
   private partnerKey = "";
   private pose = "none";
   private dir: Dir = "down";
@@ -664,7 +669,9 @@ class WorldScene extends Phaser.Scene {
     audio.duck(film || (dancing && audio.songOn));
     if (dancing && shot.t >= 0 && !film) audio.song(shot.t);
 
+    const gentle = getPrefs().calm;
     // --- partner
+    if (p !== this.trailed) { this.trailed = p; if (p) this.trail.push(p.x, p.y, performance.now()); }
     if (p && (sameRoom || staged)) {
       const key = JSON.stringify([p.name, p.appearance]);
       if (!this.partner || this.partnerKey !== key) {
@@ -677,6 +684,11 @@ class WorldScene extends Phaser.Scene {
       }
       const av = this.partner, theirs = other(b.me.role), pose = plainPose(p.pose);
       const appeared = !av.sprite.visible;
+      // The reunion: the first time you find each other in a while, a few hearts rise between you.
+      if (appeared && Math.hypot(p.x - this.me.x, p.y - this.me.y) < 90 && time - this.reunionAt > 180_000) {
+        this.reunionAt = time;
+        this.burst((p.x + this.me.x) / 2, Math.min(p.y, this.me.y) - 24, "heart", gentle ? 3 : 9);
+      }
       av.setShown(true);
       this.dress(av, "char-partner", p.appearance, wearsBloom(b.reaction.view, theirs, now));
       let frame: string, dir = p.dir, act: Act | null = null;
@@ -692,13 +704,16 @@ class WorldScene extends Phaser.Scene {
         act = this.acts.linked("mate", now, dir, this.moving, av, { x: -ox, y: -oy });
       } else {
         const d = Math.hypot(p.x - av.x, p.y - av.y);
-        if (d > 140 || appeared) { av.x = p.x; av.y = p.y; }
+        let walking = false;
+        if (d > 140 || appeared) { av.x = p.x; av.y = p.y; this.trail.clear(); this.trail.push(p.x, p.y, performance.now()); }
+        else if (pose === "sit" && d > 3) { const ox = av.x, oy = av.y; av.x = p.x; av.y = p.y; av.glideFrom(ox, oy); this.trail.clear(); this.trail.push(p.x, p.y, performance.now()); }
         else {
-          const seated = pose === "sit" && d > 3;
-          if (seated) { const ox = av.x, oy = av.y; av.x = p.x; av.y = p.y; av.glideFrom(ox, oy); }
-          else { const k = 1 - Math.pow(0.0005, dt); av.x += (p.x - av.x) * k; av.y += (p.y - av.y) * k; }
+          const at = this.trail.at(performance.now()) ?? { x: p.x, y: p.y, moving: false };
+          // Still eased a little, so a late update never shows as a jump.
+          const k = 1 - Math.pow(0.000001, dt); av.x += (at.x - av.x) * k; av.y += (at.y - av.y) * k;
+          walking = at.moving;
         }
-        frame = av.frameFor(pose, dir, p.moving || (d > 1.4 && pose !== "sit"), linked ? now : time);
+        frame = av.frameFor(pose, dir, pose !== "sit" && (p.moving || walking), linked ? now : time);
         if (linked) act = this.acts.linked("mate", now, dir, p.moving, av, { x: this.link!.ox, y: this.link!.oy });
       }
       act ??= this.express(av, time, !!shot || p.moving, pose === "sit", dir, this.me, theirs);
@@ -853,7 +868,10 @@ class WorldScene extends Phaser.Scene {
 
     for (const h of this.halos) h.setAlpha(night * 0.55);
     this.marquee.forEach((s, i) => s.setVisible(!!b.cinema.view?.show && (Math.floor(time / 240) + (i >> 1)) % 2 === 0).setTint(i % 4 < 2 ? 0xfff6cf : 0xffb84f));
-    for (const f of this.fireflies) {
+    const calm = getPrefs().calm;
+    for (let i = 0; i < this.fireflies.length; i++) {
+      const f = this.fireflies[i];
+      f.s.setVisible(!calm || i % 3 === 0);
       f.p += dt;
       f.s.setPosition(Math.round(f.ox + Math.sin(f.p * 0.7) * 13), Math.round(f.oy + Math.cos(f.p * 0.9) * 8)).setAlpha(night * Math.max(0, Math.sin(f.p * 1.5)) * 0.95);
     }
@@ -867,6 +885,8 @@ class WorldScene extends Phaser.Scene {
       if (day) m.s.setPosition(m.ox + Math.sin(m.p * 0.6) * 34 + Math.sin(m.p * 1.7) * 9, m.oy + Math.cos(m.p * 0.5) * 20 + Math.sin(m.p * 3.1) * 4).setTexture(`butterfly-${Math.floor(m.p * 7) % 2}`);
     }
     for (const pt of this.petals) {
+      pt.s.setVisible(!calm);
+      if (calm) continue;
       pt.ph += dt;
       pt.s.y += pt.vy * dt;
       pt.s.x += Math.sin(pt.ph * 1.3) * 10 * dt + 6 * dt;

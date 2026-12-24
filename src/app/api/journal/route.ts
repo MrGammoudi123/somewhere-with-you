@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { journalEntries, players } from "@/db/schema";
 import { T } from "@/i18n/tn";
 import { getMe } from "@/lib/auth";
+import { crossSite, refused } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  if (crossSite(req)) return refused();
   const me = await getMe();
   if (!me) return Response.json({ error: T.err.unauthorized }, { status: 401 });
   const b = (await req.json().catch(() => ({}))) as { title?: string; body?: string };

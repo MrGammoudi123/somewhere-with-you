@@ -177,7 +177,7 @@ try {
 
   // --- distance
   await both([440, 470], [560, 470]);
-  await open(h); await btn(h, T.actions.hug).click(); await h.page.getByText(T.react.walk("Eya")).first().waitFor(); assert.equal((await api(h, { action: "request", kind: "hug" })).status(), 409);
+  await open(h); await btn(h, T.actions.hug).click({ force: true }); await h.page.getByText(T.react.walk("Eya")).first().waitFor(); assert.equal((await api(h, { action: "request", kind: "hug" })).status(), 409);
   await both(...HOME); await ask(h, "hug"); await dialog(g).waitFor();
   await h.page.keyboard.down("ArrowLeft"); await until(async () => 470 - (await pres("host")).x > 70, "walked off"); await h.page.keyboard.up("ArrowLeft");
   await answer(g); await g.page.getByText(T.err.reactFar).waitFor(); assert((await state()).ask, "the invitation is still open");

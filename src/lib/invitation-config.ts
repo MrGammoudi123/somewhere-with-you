@@ -59,3 +59,8 @@ export function readInvitationConfig(env: Readonly<Record<string, string | undef
     },
   };
 }
+
+/** Codes short enough to be worth replacing. They keep working: nobody is locked out by surprise. */
+export function weakInvitations(env: Readonly<Record<string, string | undefined>> = process.env): ("host" | "guest")[] {
+  return (["host", "guest"] as const).filter((r) => normalizeInvitation(env[r === "host" ? "INVITE_CODE_HOST" : "INVITE_CODE_GUEST"] ?? "").length < 12);
+}

@@ -33,7 +33,7 @@ const tables = ["presence", "messages", "interactions", "journal_entries", "worl
 const profileQuery = "select id,role,name,appearance,onboarded,created_at from players order by id";
 const snapshot = async () => {
   const result = { players: await query(profileQuery) };
-  for (const table of tables) result[table] = await query("select * from " + table + " order by 1");
+  for (const table of tables) result[table] = await query("select * from " + table + (table === "world_state" ? " where key not like 'm008:%'" : "") + " order by 1");
   return result;
 };
 async function start(codes) {
@@ -166,7 +166,10 @@ try {
 
   // Launch with new runtime settings against the already-populated database.
   await start(newCodes);
+  // M008: an anonymous page view does no database work; rotation is applied by the first sign-in attempt.
   assert.equal((await request("/")).status, 200);
+  assert.deepEqual(await query("select role,invite_hash from players order by role"), originalHashes);
+  assert.equal((await request("/api/auth/login", { code: random(), method: "POST", ip: "192.0.2.77" })).status, 401);
   assert.deepEqual(await query("select role,invite_hash from players order by role"), [
     { role:"guest", invite_hash:hash(newCodes.guest) }, { role:"host", invite_hash:hash(newCodes.host) },
   ]);
@@ -204,7 +207,7 @@ try {
   const versions = await query("select role, xmin::text from players order by role");
   await stop();
   await start(newCodes);
-  assert.equal((await request("/")).status, 200);
+  assert.equal((await request("/api/auth/login", { code: random(), method: "POST", ip: "192.0.2.78" })).status, 401);
   assert.deepEqual(await query("select role, xmin::text from players order by role"), versions);
   checkLogPrivacy(["host: 'matched'", "guest: 'matched'"]);
   pass("restart with same configuration is idempotent and logs only safe status");

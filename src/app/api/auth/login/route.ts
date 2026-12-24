@@ -2,25 +2,28 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { players } from "@/db/schema";
 import { T } from "@/i18n/tn";
-import { createSession, ensureSeeded, hashSecret, recordFailure, tooManyAttempts } from "@/lib/auth";
+import { createSession, ensureSeeded, hashSecret } from "@/lib/auth";
+import { crossSite, refused } from "@/lib/guard";
+import { clientIp, recordFailure, tooManyAttempts } from "@/lib/throttle";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
-  if (tooManyAttempts(ip)) return Response.json({ error: T.err.tooMany }, { status: 429 });
+  if (crossSite(req)) return refused();
+  const ip = clientIp(req);
   const body = (await req.json().catch(() => ({}))) as { code?: string } | null;
   const rawCode = typeof body?.code === "string" ? body.code : "";
   const code = rawCode.trim();
-  if (code.length < 4 || rawCode.length > 80) {
-    recordFailure(ip);
-    return Response.json({ error: T.err.badCode }, { status: 401 });
-  }
   try {
+    if (await tooManyAttempts(ip)) return Response.json({ error: T.err.tooMany }, { status: 429 });
+    if (code.length < 4 || rawCode.length > 80) {
+      await recordFailure(ip);
+      return Response.json({ error: T.err.badCode }, { status: 401 });
+    }
     await ensureSeeded();
     const rows = await db.select().from(players).where(eq(players.inviteHash, hashSecret(code))).limit(1);
     if (!rows[0]) {
-      recordFailure(ip);
+      await recordFailure(ip);
       return Response.json({ error: T.err.badCode }, { status: 401 });
     }
     await createSession(rows[0].id);
