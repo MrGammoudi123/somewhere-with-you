@@ -31,6 +31,7 @@ export class Avatar {
   side: -1 | 0 | 1 = 0;
   ceiling = 0;
   hush = false;
+  bubbleLift = 0;
   private bubbleSize = { w: 0, h: 0 };
   /** Visual-only offset, eased back to zero: sitting and standing glide without lying about the position. */
   ox = 0;
@@ -80,7 +81,7 @@ export class Avatar {
     const top = y - FRAME_H + (sit ? 2 : 0);
     this.label.setPosition(x, top).setVisible(this.sprite.visible && showLabel);
     if (this.side) this.bubble?.setPosition(x + this.side * (this.bubbleSize.w + 10), Math.max(y - 8, this.ceiling + this.bubbleSize.h + 5));
-    else this.bubble?.setPosition(x, top - (showLabel ? 9 : 2));
+    else this.bubble?.setPosition(x, top - (showLabel ? 9 : 2) - this.bubbleLift);
     this.bubble?.setVisible(this.sprite.visible && !this.hush);
   }
 

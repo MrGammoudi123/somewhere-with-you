@@ -3,7 +3,7 @@
  * Each room is a disjoint coordinate region, so the existing presence rows need no migration.
  */
 import type { Dir } from "./bridge";
-import { GALLERY, GALLERY_DOOR, GALLERY_EXIT, GALLERY_FRAMES, galleryCollides, gallerySpawn, inGallery } from "./gallery";
+import { GALLERY, GALLERY_DOOR, GALLERY_EXIT, GALLERY_FRAMES, SHOP_SPOTS, galleryCollides, gallerySpawn, inGallery, type BookshopSpotId } from "./gallery";
 import { buildMap, collides, MAP_H, MAP_W, TILE, type WorldMap } from "./map";
 
 export type Point = { x: number; y: number };
@@ -13,7 +13,8 @@ export type SpotId =
   | "decor" | "fire" | "vase" // home
   | "tree" // island
   | "films" | "popcorn" // cinema
-  | "book" | "library" | "pizza" | "months"; // castle library
+  | "library" | "pizza" | "months" // castle memory frames
+  | BookshopSpotId; // Eya's bookshop & stationery store
 export type Seat = { id: string; x: number; y: number; dir: Dir; stand: Point };
 export type Action =
   | { kind: "enter" | "exit"; room: RoomId }
@@ -48,15 +49,15 @@ const back = (id: string, x: number) => seat(MX, id, x, CINEMA_ROWS.back, "up");
 
 export const ROOMS: Record<RoomId, Room> = {
   gallery: {
-    id: "gallery", ...GALLERY, door: GALLERY_DOOR, doorR: 28, exit: GALLERY_EXIT, exitR: 28, spawnGap: 12,
-    walk: [[17, 59, 255, 193]], solids: [],
+    id: "gallery", ...GALLERY, door: GALLERY_DOOR, doorR: 28, exit: GALLERY_EXIT, exitR: 22, spawnGap: 16,
+    walk: [[18, 64, GALLERY.w - 18, GALLERY.h - 18]], solids: [],
     seats: [
-      { id: "g-l", x: GALLERY.x + 91, y: 129, dir: "right", stand: { x: GALLERY.x + 91, y: 146 } },
-      { id: "g-r", x: GALLERY.x + 181, y: 129, dir: "left", stand: { x: GALLERY.x + 181, y: 146 } },
+      { id: "g-l", x: GALLERY.x + 296, y: 184, dir: "right", stand: { x: GALLERY.x + 284, y: 196 } },
+      { id: "g-r", x: GALLERY.x + 286, y: 214, dir: "up", stand: { x: GALLERY.x + 272, y: 218 } },
     ],
     spots: [
-      ...GALLERY_FRAMES.map((f) => ({ id: f.id as SpotId, x: f.x, y: f.y, r: 30 })),
-      { id: "book", x: GALLERY.x + 136, y: 152, r: 14 },
+      ...GALLERY_FRAMES.map((f) => ({ id: f.id as SpotId, x: f.x, y: f.y, r: 24 })),
+      ...SHOP_SPOTS.map((s) => ({ id: s.id as SpotId, x: s.x, y: s.y, r: s.r })),
     ],
   },
   "cafe-in": {

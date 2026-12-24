@@ -224,20 +224,41 @@ export function makeFacades(scene: Phaser.Scene) {
     pot(c, 78, 108, "#ff9ac0"); pot(c, 40, 108, "#ffffff");
     outline(c, 0, W, H, INK, 200); addTexture(scene, "bld-home", cv);
   }
-  { // Castle library on the eastern edge of the hill
+  { // Castle transformed into Eya's cozy Bookshop & Stationery Store on Midnight Hill!
     const W = 72, H = 96, [cv, c] = canvas(W, H);
     const stone = (x: number, y: number, w: number, h: number) => {
-      R(c, "#6a5d7e", x, y, w, h); R(c, "#94879f", x + 1, y, w - 3, h);
-      for (let j = 0; j < h; j += 5) for (let i = 0; i < w - 3; i += 8) { const xx = x + 1 + i + ((j / 5) % 2 ? 4 : 0); if (xx + 7 < x + w - 1) { R(c, ["#a99cb0", "#9d90a8", "#b7abba"][Math.floor(hash2(xx, j, 380) * 3)], xx, y + j, 7, 4); R(c, "#c9bec9", xx, y + j, 6, 1); } }
+      R(c, "#6e5c78", x, y, w, h); R(c, "#a08fa3", x + 1, y, w - 3, h);
+      for (let j = 0; j < h; j += 5) for (let i = 0; i < w - 3; i += 8) { const xx = x + 1 + i + ((j / 5) % 2 ? 4 : 0); if (xx + 7 < x + w - 1) { R(c, ["#b4a2b3", "#a795aa", "#c2b0be"][Math.floor(hash2(xx, j, 380) * 3)], xx, y + j, 7, 4); R(c, "#d5c6cf", xx, y + j, 6, 1); } }
     };
-    const crown = (x: number, y: number, w: number) => { for (let i = 0; i < w; i += 7) { R(c, "#6a5d7e", x + i, y, 5, 7); R(c, "#b7abba", x + i, y, 4, 5); } R(c, "#6a5d7e", x - 1, y + 6, w + 1, 3); };
+    const crown = (x: number, y: number, w: number) => { for (let i = 0; i < w; i += 7) { R(c, "#6e5c78", x + i, y, 5, 7); R(c, "#c2b0be", x + i, y, 4, 5); } R(c, "#6e5c78", x - 1, y + 6, w + 1, 3); };
     stone(12, 40, 48, 56); crown(12, 33, 48); stone(2, 26, 17, 70); crown(1, 19, 19); stone(53, 26, 17, 70); crown(52, 19, 19);
-    for (const x of [6, 57]) { disc(c, "#3b2f4d", x + 4.5, 42, 4, 5); R(c, "#3b2f4d", x + 1, 42, 7, 11); R(c, "#ffcf73", x + 2, 41, 5, 11); R(c, "#fff3c0", x + 2, 41, 2, 5); R(c, "#3b2f4d", x + 4, 38, 1, 14); }
-    disc(c, "#3b2f4d", 36, 56, 8, 8); disc(c, "#ffcf73", 36, 56, 6, 6); disc(c, "#e58fb2", 36, 56, 3, 3); R(c, "#3b2f4d", 35, 49, 1, 14); R(c, "#3b2f4d", 29, 55, 14, 1);
-    disc(c, "#3b2f4d", 36, 78, 11, 9); R(c, "#3b2f4d", 25, 78, 22, 18); disc(c, "#7d5233", 36, 78.5, 8.5, 7); R(c, "#7d5233", 28, 78, 17, 18); R(c, "#a87245", 29, 77, 6, 19); R(c, "#a87245", 38, 77, 5, 19); R(c, "#4c3228", 36, 72, 1, 24);
-    R(c, "#e8c46a", 39, 86, 2, 3); for (const y of [80, 91]) R(c, "#4c3228", 28, y, 17, 1);
-    R(c, "#5a3a6e", 10, 60, 5, 18); R(c, "#e8c46a", 11, 64, 3, 3); R(c, "#5a3a6e", 58, 60, 5, 18); R(c, "#e8c46a", 59, 64, 3, 3);
-    foliage(c, W, H, [[4, 90, 6, 7], [68, 88, 6, 9], [3, 78, 4, 6]], LEAF, 381, 0.7);
+    // Warm honey-lit upper tower windows with tiny miniature bookshelves visible inside
+    for (const x of [6, 57]) { disc(c, "#3b2f4d", x + 4.5, 42, 4, 5); R(c, "#3b2f4d", x + 1, 42, 7, 11); R(c, "#ffd27a", x + 2, 41, 5, 11); R(c, "#fff3c0", x + 2, 41, 2, 5); R(c, "#8c4e5a", x + 2, 48, 2, 3); R(c, "#3d8b80", x + 5, 48, 2, 3); R(c, "#3b2f4d", x + 4, 38, 1, 14); }
+    // Rose-and-gold stained glass window above bookshop signboard
+    disc(c, "#3b2f4d", 36, 52, 8, 8); disc(c, "#ffd27a", 36, 52, 6, 6); disc(c, "#e58fb2", 36, 52, 3, 3); R(c, "#3b2f4d", 35, 45, 1, 14); R(c, "#3b2f4d", 29, 51, 14, 1);
+    // Bookshop striped rose & cream scallop awning above the arched wooden door!
+    for (let i = 0; i < 8; i++) {
+      const ax = 16 + i * 5;
+      R(c, i % 2 ? "#fff3e4" : "#e0668f", ax, 66, 5, 8);
+      R(c, i % 2 ? "#dfd0c2" : "#b8436c", ax, 72, 5, 2);
+      R(c, i % 2 ? "#fff3e4" : "#e0668f", ax + 1, 74, 3, 1);
+    }
+    R(c, "#5f3d29", 15, 65, 42, 1);
+    // Hanging golden Book & Quill signboard on the left tower
+    R(c, "#4c3228", 11, 56, 7, 1);
+    R(c, "#d9a24c", 9, 57, 11, 8);
+    R(c, "#fff8ea", 10, 58, 9, 6);
+    R(c, "#3b8a82", 11, 59, 3, 4); R(c, "#e0668f", 15, 59, 3, 4);
+    // Arched Sidi-Bou-Saïd blue-trimmed wooden bookshop door
+    disc(c, "#3b2f4d", 36, 79, 10, 8); R(c, "#3b2f4d", 26, 79, 20, 17);
+    disc(c, "#255e99", 36, 79.5, 8, 6.5); R(c, "#255e99", 28, 79, 16, 17);
+    R(c, "#2f78bd", 29, 78, 6, 18); R(c, "#2f78bd", 37, 78, 6, 18);
+    R(c, "#ffd27a", 31, 82, 3, 4); R(c, "#fff3c0", 38, 82, 3, 4);
+    R(c, "#e8c46a", 39, 88, 2, 2);
+    // Warm shop display window glows flanking the door + jasmine/bougainvillea vines!
+    for (const wx of [19, 49]) { R(c, "#3b2f4d", wx, 80, 5, 11); R(c, "#ffd27a", wx + 1, 81, 3, 9); R(c, "#fff3c0", wx + 1, 81, 2, 3); R(c, "#b8546e", wx + 1, 87, 3, 2); }
+    foliage(c, W, H, [[4, 90, 6, 7], [68, 88, 6, 9], [3, 78, 4, 6], [67, 72, 4, 5]], LEAF, 381, 0.7);
+    for (const [fx, fy, col] of [[5, 87, "#ff8fb4"], [3, 76, "#fff8ea"], [66, 85, "#ff8fb4"], [68, 70, "#fff8ea"]] as const) R(c, col, fx, fy, 2, 2);
     outline(c, 0, W, H, INK, 200); addTexture(scene, "castle", cv);
   }
 }

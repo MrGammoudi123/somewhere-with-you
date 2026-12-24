@@ -4,6 +4,8 @@
  */
 export type Sfx =
   | "step" | "tap" | "done" | "pop" | "heart" | "water" | "door" | "bell" | "boom" | "star" | "sit" | "page" | "hiss"
+  // bookshop & stationery
+  | "coin" | "cash" | "wrap" | "pickup" | "purr"
   // reactions; "laugh" is his voice, "giggle" is hers
   | "hug" | "pat" | "kiss" | "whoosh" | "flower" | "sniff" | "calm" | "whisper" | "laugh" | "giggle" | "sigh" | "clap";
 export type Ambience = "none" | "sea" | "fire" | "night";
@@ -169,6 +171,11 @@ class Audio {
       case "giggle": [330, 352, 338, 318, 330, 300].forEach((f, i) => this.syllable(f * (0.98 + Math.random() * 0.04), t + i * 0.115, 0.1, 0.066 - i * 0.006, 1.25)); break;
       case "sigh": this.hiss(t, 0.75, 0.12, 900, 0.7); this.hiss(t + 0.1, 0.6, 0.06, 1700, 0.9); break;
       case "clap": this.hiss(t, 0.06, 0.34, 1500, 0.7); this.hiss(t + 0.012, 0.12, 0.18, 2600, 0.6); break;
+      case "coin": this.tone(1480, t, 0.09, 0.075, "sine", o, 1.06); this.tone(2220, t + 0.03, 0.16, 0.045, "triangle", o); break;
+      case "cash": this.hiss(t, 0.06, 0.06, 2600, 1.2); [84, 88, 91, 96].forEach((n, i) => this.tone(midi(n), t + 0.04 + i * 0.045, 0.55, 0.065, "sine", o)); break;
+      case "wrap": this.hiss(t, 0.11, 0.06, 3600, 1.1); this.tone(660, t + 0.05, 0.12, 0.05, "triangle", o, 1.25); break;
+      case "pickup": this.tone(520, t, 0.08, 0.07, "triangle", o, 1.32); break;
+      case "purr": for (let i = 0; i < 4; i++) this.tone(92 + (i % 2) * 8, t + i * 0.11, 0.12, 0.045, "triangle", o, 1.08); this.tone(76, t + 0.12, 0.25, 0.04, "sine", o); break;
     }
   }
 

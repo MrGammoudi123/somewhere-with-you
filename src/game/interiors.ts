@@ -1,5 +1,6 @@
 /** Four interiors, each painted once to its own texture, plus their small animated or changeable parts. */
 import type Phaser from "phaser";
+import { BOOKSHOP_LIGHT, makeBookshopArt } from "./bookshop-art";
 import { makeCinema } from "./cinema-art";
 import { hash2 } from "./map";
 import { addTexture, canvas, contact, disc, dither, foliage, noise, outline, R, rgb, shade, type Ctx } from "./pixels";
@@ -52,7 +53,7 @@ function chairSide(c: Ctx, x: number, y: number, back: -1 | 1, col: string) {
 }
 
 export function makeInteriors(scene: Phaser.Scene) {
-  cafe(scene); home(scene); library(scene); vista(scene); parts(scene); makeCinema(scene);
+  cafe(scene); home(scene); makeBookshopArt(scene); vista(scene); parts(scene); makeCinema(scene);
 }
 
 function cafe(scene: Phaser.Scene) {
@@ -288,5 +289,5 @@ const L = (room: keyof typeof ROOMS, x: number, y: number, r: number, c: Light["
 export const ROOM_LIGHT: Record<string, { ambient: [number, number, number]; lights: Light[] }> = {
   "cafe-in": { ambient: [168, 142, 158], lights: [L("cafe-in", 84, 138, 74), L("cafe-in", 164, 66, 86), L("cafe-in", 234, 140, 60), L("cafe-in", 272, 56, 58, "fire", 0.9, 1), L("cafe-in", 152, 194, 40, "cool", 0.5)] },
   "home-in": { ambient: [150, 132, 160], lights: [L("home-in", 144, 194, 40, "cool", 0.5), L("home-in", 218, 140, 52, "warm", 0.6)] },
-  gallery: { ambient: [150, 130, 154], lights: [L("gallery", 72, 28, 52, "fire", 0.8, 0.5), L("gallery", 198, 28, 52, "fire", 0.8, 0.5), L("gallery", 52, 32, 34, "warm", 0.6), L("gallery", 136, 32, 38, "warm", 0.6), L("gallery", 220, 32, 34, "warm", 0.6), L("gallery", 136, 122, 74, "warm", 0.75), L("gallery", 136, 196, 36, "cool", 0.5)] },
+  gallery: BOOKSHOP_LIGHT,
 };

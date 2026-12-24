@@ -8,6 +8,8 @@ import { T } from "@/i18n/tn";
 import { other, readWorld, viewFor, type Role } from "@/lib/activities";
 import { countSharedMinute, revision, syncRows } from "@/lib/activities-server";
 import { getMe } from "@/lib/auth";
+import { readBookshopRow, tendBookshop } from "@/lib/bookshop-server";
+import { viewBookshop } from "@/lib/bookshop";
 import { CINEMA_KEY, readCinema, viewCinema } from "@/lib/cinema";
 import { tendCinema } from "@/lib/cinema-server";
 import { galleryUnlocked, midnightState } from "@/lib/midnight-server";
@@ -33,6 +35,8 @@ type Body = {
   /** The same for shared reactions. */
   rrev?: number;
   rid?: string;
+  /** Bookshop revision the client already holds. */
+  brev?: number;
 };
 
 const num = (v: unknown, lo: number, hi: number, fb: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fb);
@@ -117,6 +121,8 @@ export async function POST(req: Request) {
   const inCinema = (p: { x: number; y: number }) => roomAt(p)?.id === "cinema-in";
   const watching = inCinema(place) || (!!partnerOut?.online && inCinema(partnerOut));
   const cinema = await tendCinema(readCinema(rows.find((r) => r.key === CINEMA_KEY)?.value), watching, now.getTime());
+  const shopping = inGallery(place) || (!!partnerOut?.online && inGallery(partnerOut));
+  const bookshop = shopping ? await tendBookshop(await readBookshopRow(), true, now.getTime()) : null;
   return Response.json({
     t: now.getTime(),
     t1,
@@ -130,5 +136,6 @@ export async function POST(req: Request) {
     ...(b.rev === rev ? {} : { world: viewFor(readWorld(rows), me.role as Role) }),
     ...(b.crev === cinema.rev && b.cid === cinema.id ? {} : { cinema: viewCinema(cinema) }),
     ...(b.rrev === reaction.rev && (b.rid ?? "") === reaction.id ? {} : { reaction: viewReaction(reaction) }),
+    ...(bookshop && b.brev !== bookshop.rev ? { bookshop: viewBookshop(bookshop) } : {}),
   });
 }

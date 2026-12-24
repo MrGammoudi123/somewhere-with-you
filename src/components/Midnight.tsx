@@ -14,7 +14,7 @@ type Sample = MidnightState & { receivedAt: number };
  * Countdown, lanterns and finale. Samples of the server clock arrive with the normal sync,
  * so there is no separate polling until the last seconds, when confirmation must be prompt.
  */
-export default function Midnight({ role, names, zone, bridge, source, quiet, onSoon }: { role: Role; names: Record<Role, string>; zone: string; bridge: React.RefObject<GameBridge | null>; source: React.RefObject<((m: MidnightState) => void) | null>; quiet?: boolean; onSoon?: (t: string) => void }) {
+export default function Midnight({ role, names, zone, bridge, source, quiet, hide, onSoon }: { role: Role; names: Record<Role, string>; zone: string; bridge: React.RefObject<GameBridge | null>; source: React.RefObject<((m: MidnightState) => void) | null>; quiet?: boolean; hide?: boolean; onSoon?: (t: string) => void }) {
   const [sample, setSample] = useState<Sample | null>(null);
   const [mono, setMono] = useState(0);
   const [error, setError] = useState("");
@@ -116,7 +116,7 @@ export default function Midnight({ role, names, zone, bridge, source, quiet, onS
 
   return (
     <>
-      {!showing && (
+      {!showing && !hide && (
         <aside className="midnight-hud pointer-events-none absolute left-1/2 top-[max(3.6rem,calc(env(safe-area-inset-top)+3.4rem))] z-10 -translate-x-1/2 text-center text-sm sm:top-2.5">
           {confirmed ? (
             <div className="chip pointer-events-auto flex items-center gap-2 px-2 py-1"><Icon name="star" /><span className="pixel-font text-base text-[#ffe0a0]">{T.midnight.done}</span><button className="btn btn-sm btn-gold" onClick={replay}>{T.midnight.replay}</button></div>
