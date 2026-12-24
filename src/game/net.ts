@@ -1,6 +1,7 @@
 import { gameRequest } from "@/lib/game-request";
 import { T } from "@/i18n/tn";
 import type { Act, WorldView } from "@/lib/activities";
+import type { BookshopCmd, BookshopView } from "@/lib/bookshop";
 import { WATCH_SYNC_MS, type CinemaCommand, type CinemaView } from "@/lib/cinema";
 import type { MidnightState } from "@/lib/midnight";
 import type { ReactionCommand, ReactionView } from "@/lib/reactions";
@@ -13,7 +14,7 @@ export type ChatMsg = { id: number; mine: boolean; text: string; at: number };
 type SyncReply = {
   t: number; partner: PartnerState | null; messages: ChatMsg[];
   correction?: { x: number; y: number; dir: Dir } | null; midnight: MidnightState; rev: number; world?: WorldView;
-  t1?: number; t2?: number; cinema?: CinemaView; reaction?: ReactionView;
+  t1?: number; t2?: number; cinema?: CinemaView; reaction?: ReactionView; bookshop?: BookshopView;
 };
 type ReactReply = { ok?: boolean; error?: string; code?: string; reaction?: ReactionView; t1?: number; t2?: number };
 type CinemaReply = { ok?: boolean; error?: string; code?: string; cinema?: CinemaView; t1?: number; t2?: number };
@@ -30,12 +31,12 @@ export type NetHandlers = {
 /** While somebody waits for an answer, or both are in the middle of something: "stop" must not take long to arrive. */
 export const REACT_SYNC_MS = 350;
 /** Delay until the next sync, in ms. Fast while anything moves, slow when nobody would notice. */
-export function syncDelay(s: { moving: boolean; partnerOnline: boolean; hidden: boolean; quietMs: number; watching?: boolean; reacting?: boolean }): number {
+export function syncDelay(s: { moving: boolean; partnerOnline: boolean; hidden: boolean; quietMs: number; watching?: boolean; reacting?: boolean; shopping?: boolean }): number {
   if (s.hidden) return 3000; // still inside the 8 s presence window
   if (s.moving) return 100;
   const calm = !s.partnerOnline ? (s.quietMs < 5000 ? 1000 : 2000) : s.quietMs < 4000 ? 250 : s.quietMs < 20_000 ? 500 : 900;
   // In front of the screen, the partner's pause or seek should not take long to arrive.
-  return Math.min(calm, s.watching ? WATCH_SYNC_MS : Infinity, s.reacting ? REACT_SYNC_MS : Infinity);
+  return Math.min(calm, s.watching ? WATCH_SYNC_MS : Infinity, s.reacting ? REACT_SYNC_MS : Infinity, s.shopping ? 400 : Infinity);
 }
 
 /**
@@ -91,6 +92,20 @@ export class NetClient {
       const d = (await r.json()) as { ok?: boolean; event?: string; error?: string; world?: WorldView };
       if (d.world) this.bridge.setWorld(d.world);
       return { ok: r.ok, event: d.event, error: d.error ?? (r.ok ? undefined : T.err.generic) };
+    } catch {
+      return { ok: false, error: T.err.offline };
+    }
+  }
+
+  /** Send a bookshop & stationery store action. Reply carries the updated shared state. */
+  async bookshop(cmd: BookshopCmd): Promise<{ ok: boolean; event?: string; code?: string; error?: string; amount?: number }> {
+    this.lastActivity = performance.now();
+    try {
+      const r = await gameRequest("/api/world/bookshop", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(cmd) });
+      const d = (await r.json().catch(() => ({}))) as { ok?: boolean; event?: string; code?: string; error?: string; bookshop?: BookshopView };
+      if (d.bookshop) this.bridge.bookshop.apply(d.bookshop);
+      this.wake();
+      return { ok: r.ok, event: d.event, code: d.code, amount: d.bookshop?.lastEvent?.amount, error: r.ok ? undefined : d.error ?? T.err.generic };
     } catch {
       return { ok: false, error: T.err.offline };
     }
@@ -159,7 +174,7 @@ export class NetClient {
         const moving = this.bridge.local.moving || (!!p?.online && p.moving);
         if (moving) this.lastActivity = performance.now();
         const watching = this.bridge.local.zone === "cinema-in" && !!this.bridge.cinema.view?.show;
-        delay = syncDelay({ moving, partnerOnline: !!p?.online, hidden: document.hidden, quietMs: performance.now() - this.lastActivity, watching, reacting: !!this.bridge.reaction.view?.ask || !!this.bridge.reaction.duet?.endAt });
+        delay = syncDelay({ moving, partnerOnline: !!p?.online, hidden: document.hidden, quietMs: performance.now() - this.lastActivity, watching, reacting: !!this.bridge.reaction.view?.ask || !!this.bridge.reaction.duet?.endAt, shopping: this.bridge.local.zone === "gallery" });
       } catch (e) {
         if (e instanceof Error && e.message === "401") {
           this.h.onUnauthorized();
@@ -187,7 +202,7 @@ export class NetClient {
       res = await gameRequest("/api/world/sync", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ x: Math.round(l.x * 100) / 100, y: Math.round(l.y * 100) / 100, dir: l.dir, moving: l.moving, pose: l.pose, zone: l.zone, emote, sinceMsg: this.sinceMsg, rev: this.bridge.worldRev, crev: screen ? screen.rev : -1, cid: screen?.id, rrev: together ? together.rev : -1, rid: together?.id }),
+        body: JSON.stringify({ x: Math.round(l.x * 100) / 100, y: Math.round(l.y * 100) / 100, dir: l.dir, moving: l.moving, pose: l.pose, zone: l.zone, emote, sinceMsg: this.sinceMsg, rev: this.bridge.worldRev, crev: screen ? screen.rev : -1, cid: screen?.id, rrev: together ? together.rev : -1, rid: together?.id, brev: this.bridge.bookshop.view ? this.bridge.bookshop.view.rev : -1 }),
         cache: "no-store",
       });
     } catch (e) {
@@ -206,6 +221,7 @@ export class NetClient {
     b.syncClock(d.t, performance.now() - sent);
     if (d.t1 && d.t2) b.cinema.clock.add(sent, d.t1, d.t2, received);
     if (d.cinema && b.cinema.apply(d.cinema)) this.lastActivity = performance.now();
+    if (d.bookshop && b.bookshop.apply(d.bookshop)) this.lastActivity = performance.now();
     b.partner = d.partner;
     if (d.reaction && b.reaction.apply(d.reaction)) this.lastActivity = performance.now();
     b.onMidnight(d.midnight);

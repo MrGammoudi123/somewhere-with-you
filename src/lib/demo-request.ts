@@ -8,10 +8,12 @@
 import type { Appearance } from "@/db/schema";
 import type { Dir, PartnerState } from "@/game/bridge";
 import { perform, lengthOf, type Kind } from "@/game/choreography";
+import { SHOP_DEMO_SPAWN } from "@/game/gallery";
 import { alongRoute, walkPath, WALK_SPEED } from "@/game/reaction-plan";
 import { LOVE_SEATS, nearestFree, roomAt, ROOMS } from "@/game/rooms";
 import { errText, T } from "@/i18n/tn";
 import { applyAct, emptyWorld, other, viewFor, type Act, type Role } from "./activities";
+import { aiBookshopGoal, applyBookshop, emptyBookshop, tickBookshop, viewBookshop, type BookshopCmd, type BookshopState } from "./bookshop";
 import { applyCinema, emptyCinema, parseEnvelope, viewCinema, type CinemaCommand, type CinemaState } from "./cinema";
 import { MIDNIGHT_AT, REHEARSAL_MS, type MidnightState } from "./midnight";
 import { applyReaction, duetTime, emptyReaction, isLive, parseReaction, partOf, tendReaction, viewReaction, type Body, type ReactionCommand } from "./reactions";
@@ -22,7 +24,7 @@ export const DEMO: Record<Role, { name: string; appearance: Appearance }> = {
   guest: { name: "Eya", appearance: { skin: "#f4cfb0", hair: "#5a2e2e", hairStyle: "long", outfit: "#e0709a" } },
 };
 /** Buttons of the review panel. */
-export type DemoPress = "pause" | "play" | "skip" | { perform: Kind } | { ask: Kind } | { answers: boolean } | { tour: readonly Kind[] };
+export type DemoPress = "pause" | "play" | "skip" | "spawn-guest" | { perform: Kind } | { ask: Kind } | { answers: boolean } | { tour: readonly Kind[] };
 export type DemoWindow = Window & { __swyDemo?: DemoServer };
 
 type Walker = { x: number; y: number; dir: Dir; zone: string; pose: string; moving: boolean; emote: string | null; emoteAt: number; seen: number };
@@ -36,11 +38,16 @@ export class DemoServer {
   private world = emptyWorld();
   private rev = 1;
   private next = 1;
-  private eventAt: number | null = null;
-  private lit = { host: false, guest: false };
+  private eventAt: number | null = Date.now() - 1000;
+  private lit = { host: true, guest: true };
   private screen: CinemaState = emptyCinema();
+  private shop: BookshopState = emptyBookshop(Date.now());
   private reaction = emptyReaction();
-  private who: Record<Role, Walker> = { host: walker(440, 470), guest: walker(470, 474) };
+  private who: Record<Role, Walker> = {
+    host: walker(SHOP_DEMO_SPAWN.host.x, SHOP_DEMO_SPAWN.host.y),
+    guest: walker(SHOP_DEMO_SPAWN.guest.x, SHOP_DEMO_SPAWN.guest.y),
+  };
+  private lastAiAct = 0;
   private letter = "";
   private frames: Record<string, { caption: string; photo: string | null }> = Object.fromEntries(["library", "pizza", "months"].map((id) => [id, { caption: "", photo: null }]));
   private chat: { id: number; text: string; at: number; by: Role }[] = [];
@@ -61,6 +68,10 @@ export class DemoServer {
 
   private press(p: DemoPress) {
     const now = Date.now(), filmId = this.screen.film?.id;
+    if (p === "spawn-guest") {
+      applyBookshop(this.shop, { type: "spawn_now" }, { role: "guest", now });
+      return;
+    }
     if (typeof p === "string") {
       if (!filmId) return;
       const s = this.screen, at = s.playing ? s.position + Math.max(0, now - s.at) / 1000 : s.position;
@@ -68,8 +79,8 @@ export class DemoServer {
       const out = applyCinema(s, { cmd, cmdId: cmdId(), baseRev: s.rev }, { role: "guest", now });
       if (out.ok) this.screen = out.state;
     } else if ("answers" in p) this.says = p.answers;
-    else if ("ask" in p) this.command("guest", { type: "invite", kind: p.ask }, now);
-    else { this.says = true; this.tour = "tour" in p ? [...p.tour] : [p.perform]; this.restUntil = 0; if (this.reaction.duet) this.command("host", { type: "stop", id: this.reaction.duet.id }, now); }
+    else if ("ask" in p) this.command(other(this.activeRole()), { type: "invite", kind: p.ask }, now);
+    else { const me = this.activeRole(); this.says = true; this.tour = "tour" in p ? [...p.tour] : [p.perform]; this.restUntil = 0; if (this.reaction.duet) this.command(me, { type: "stop", id: this.reaction.duet.id }, now); }
   }
 
   /* ------------------------------------------------------------ reactions */
@@ -82,32 +93,67 @@ export class DemoServer {
     return out;
   }
 
-  /** Eya: walks over, answers after a moment, sits where he sits, and reacts to what he shows. */
-  private simulate(now: number) {
-    const me = this.who.host, her = this.who.guest, dt = Math.min(700, now - this.ticked) / 1000, room = roomAt(me);
+  private activeRole(): Role {
+    if (typeof window === "undefined") return "guest";
+    return new URLSearchParams(window.location.search).get("as") === "host" ? "host" : "guest";
+  }
+
+  /** Smart solo partner simulation: runs whichever role the user isn't playing (Iheb or Eya). Never runs in Duo! */
+  private simulate(now: number, myRole: Role) {
+    const aiRole = other(myRole), me = this.who[myRole], her = this.who[aiRole], dt = Math.min(700, now - this.ticked) / 1000, room = roomAt(me);
     this.ticked = now; her.seen = now; her.moving = false;
     const { ask, duet } = this.reaction;
-    if (ask?.by === "host") {
+    if (ask?.by === myRole) {
       this.answerAt ||= now + (this.tour.length ? 500 : 1300);
-      if (now >= this.answerAt) { this.answerAt = 0; this.command("guest", { type: "answer", id: ask.id, accept: this.says }, now); }
+      if (now >= this.answerAt) { this.answerAt = 0; this.command(aiRole, { type: "answer", id: ask.id, accept: this.says }, now); }
     } else this.answerAt = 0;
     if (isLive(duet, now)) {
-      const s = duet.stage, t = duetTime(duet, now), part = partOf(duet, "guest"), end = lengthOf(duet.kind, s);
+      const s = duet.stage, t = duetTime(duet, now), part = partOf(duet, aiRole), end = lengthOf(duet.kind, s);
       this.restUntil = now + 1400;
       if (duet.kind === "hands" && t > end) {
         Object.assign(her, { x: me.x + 11, y: me.y, dir: me.dir, moving: me.moving, pose: "link-b" });
-        if (this.tour.length && t > end + 4000) this.command("host", { type: "stop", id: duet.id }, now);
+        if (this.tour.length && t > end + 4000) this.command(myRole, { type: "stop", id: duet.id }, now);
       } else if (t >= 0) { const a = perform(duet.kind, Math.min(t, end), s)[part]; Object.assign(her, { x: s.x + a.x, y: s.y + a.y, dir: a.rig.face, pose: duet.kind === "comfort" && t > end - 900 ? "sit" : "none" }); }
       return;
     }
-    if (this.tour.length && !ask && now > this.restUntil) this.command("host", { type: "invite", kind: this.tour.shift()! }, now);
+    if (this.tour.length && !ask && now > this.restUntil) this.command(myRole, { type: "invite", kind: this.tour.shift()! }, now);
     if (this.reply && now >= this.reply.at) {
-      if (this.reply.emote === "comfort") this.command("guest", { type: "invite", kind: "comfort" }, now);
+      if (this.reply.emote === "comfort") this.command(aiRole, { type: "invite", kind: "comfort" }, now);
       else Object.assign(her, { emote: this.reply.emote, emoteAt: now });
       this.reply = null;
     }
     this.entered = room?.id === "cinema-in" ? this.entered ?? now : null;
     if (room?.id === "cinema-in") return void Object.assign(her, this.cinemaMate(now, me));
+
+    // Inside Eya's Bookshop: AI runs the other shopkeeper role smoothly in-world!
+    if (room?.id === "gallery") {
+      if (roomAt(her)?.id !== "gallery") {
+        Object.assign(her, SHOP_DEMO_SPAWN[aiRole], { pose: "none" });
+        this.placed = true;
+      }
+      const plan = aiBookshopGoal(this.shop, aiRole, now);
+      if (plan) {
+        const goal = nearestFree(plan.target);
+        const gap = Math.hypot(goal.x - her.x, goal.y - her.y);
+        if (gap > 6) {
+          const path = walkPath(her, goal);
+          if (path) {
+            const at = alongRoute(path.flatMap((p) => [p.x, p.y]), Math.min(1, (WALK_SPEED * 0.95 * dt) / Math.max(1, gap)));
+            Object.assign(her, { x: at.x, y: at.y, moving: true, dir: Math.abs(at.dx) > Math.abs(at.dy) ? (at.dx < 0 ? "left" : "right") : at.dy < 0 ? "up" : "down" });
+          } else {
+            Object.assign(her, goal);
+          }
+        } else {
+          her.dir = plan.dir;
+          if (plan.action && now - this.lastAiAct > 1400) {
+            this.lastAiAct = now;
+            applyBookshop(this.shop, plan.action, { role: aiRole, now });
+          }
+        }
+      }
+      return;
+    }
+
     const d = Math.hypot(me.x - her.x, me.y - her.y);
     if (her.pose === "sit" && d < 40 && me.pose === "sit") return;
     if (room?.id === "vista" && me.pose === "sit") { const s = room.seats.find((q) => Math.hypot(q.x - me.x, q.y - me.y) > 4)!; return void Object.assign(her, { x: s.x, y: s.y, dir: s.dir, pose: "sit" }); }
@@ -151,7 +197,8 @@ export class DemoServer {
           Object.assign(me, { emote: body.emote, emoteAt: now });
           if (!this.duo) this.reply = { emote: body.emote === "sad" ? "comfort" : ECHO[body.emote] ?? "wave", at: now + (body.emote === "sad" ? 2600 : 1500) };
         }
-        if (!this.duo) this.simulate(now);
+        tickBookshop(this.shop, now);
+        if (!this.duo) this.simulate(now, role);
         const online = now - mate.seen < PARTNER_TIMEOUT_MS;
         this.reaction = tendReaction(this.reaction, { now, online: { [role]: true, [other(role)]: online } as Record<Role, boolean> }).state;
         const partner: PartnerState = { ...DEMO[other(role)], online, x: mate.x, y: mate.y, dir: mate.dir, moving: mate.moving, pose: mate.pose, zone: this.duo ? mate.zone : me.zone, emote: mate.emote, emoteAt: mate.emoteAt };
@@ -160,6 +207,7 @@ export class DemoServer {
           ...(body.rev === this.rev ? {} : { world: viewFor(this.world, role) }),
           ...(body.crev === this.screen.rev && body.cid === this.screen.id ? {} : { cinema: viewCinema(this.screen) }),
           ...(body.rrev === this.reaction.rev && (body.rid ?? "") === this.reaction.id ? {} : { reaction: viewReaction(this.reaction) }),
+          ...(body.brev === this.shop.rev ? {} : { bookshop: viewBookshop(this.shop) }),
         });
       }
       case "/api/world/interact": {
@@ -177,6 +225,12 @@ export class DemoServer {
         this.screen = out.state;
         const reply = { cinema: viewCinema(this.screen), t1: now, t2: Date.now() };
         return out.ok ? json({ ok: true, ...reply }) : json({ error: errText(out.error), code: out.error, ...reply }, 409);
+      }
+      case "/api/world/bookshop": {
+        const out = applyBookshop(this.shop, body as BookshopCmd, { role, now });
+        return out.ok
+          ? json({ ok: true, event: out.event, bookshop: viewBookshop(this.shop) })
+          : json({ error: T.err.generic, code: out.error, bookshop: viewBookshop(this.shop) }, 409);
       }
       case "/api/world/act": {
         const act = body as Act, apply = (a: Act, r: Role) => applyAct(this.world, a, { role: r, now, near: () => true, deckSize: T.deck.length });
@@ -212,5 +266,6 @@ export async function demoRequest(path: string, init?: RequestInit): Promise<Res
   const w = window as DemoWindow, around = w.parent as DemoWindow;
   // Side by side, both frames talk to the one server in the page around them.
   const server = around !== w && around.__swyDemo ? around.__swyDemo : (w.__swyDemo ??= new DemoServer());
-  return server.request(new URLSearchParams(w.location.search).get("as") === "guest" ? "guest" : "host", path, init);
+  const role: Role = new URLSearchParams(w.location.search).get("as") === "host" ? "host" : "guest";
+  return server.request(role, path, init);
 }

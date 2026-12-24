@@ -2,6 +2,7 @@ import type { Appearance } from "@/db/schema";
 import { emptyWorld, viewFor, type Role, type WorldView } from "@/lib/activities";
 import type { MidnightState } from "@/lib/midnight";
 import type { Kind } from "./choreography";
+import { BookshopLink } from "./bookshop-link";
 import { CinemaLink } from "./cinema-link";
 import { ReactionLink } from "./reaction-link";
 import type { Action, RoomId } from "./rooms";
@@ -66,6 +67,8 @@ export class GameBridge {
   sheet = 0;
   hud: HudState = { action: null, near: false, sitting: false, bothSitting: false, linked: false, playing: null, canSit: false, star: 0 };
 
+  /** Eya's Bookshop & Stationery Store: shared live shop state. */
+  readonly bookshop = new BookshopLink();
   /** Midnight Cinema: the shared screen, and what the scene knows about it. */
   readonly cinema = new CinemaLink();
   /** Shared reactions: the invitation, the running performance, and who leads. */

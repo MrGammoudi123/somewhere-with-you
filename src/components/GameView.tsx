@@ -15,6 +15,7 @@ import { clockText } from "@/lib/cinema-sync";
 import type { MidnightState } from "@/lib/midnight";
 import { INTERACT_TTL_MS } from "@/lib/world";
 import { Book, CafeStation, Deck, Decor, Dock, Fire, Garden, KeyHint } from "./Activities";
+import { BookshopHud, BookshopLedgerSection, CatDock, DropCounterDock, EyaNoteModal, RegisterDock, ShelfDock, UpgradesModal, WrapDeskDock } from "./Bookshop";
 import Cinema from "./cinema/Cinema";
 import FilmPicker from "./cinema/FilmPicker";
 import Icon, { type IconName } from "./Icon";
@@ -28,7 +29,7 @@ export type Info = {
   partner: { name: string; appearance: Appearance; role: string } | null;
   position: { x: number; y: number; dir: "up" | "down" | "left" | "right" } | null;
 };
-type Panel = "journal" | "deck" | "decor" | "book" | "surprise" | "films" | FrameId;
+type Panel = "journal" | "deck" | "decor" | "book" | "surprise" | "films" | "upgrades" | "eya-note" | FrameId;
 const FRAMES: readonly string[] = ["library", "pizza", "months"];
 const IDLE: HudState = { action: null, near: false, sitting: false, bothSitting: false, linked: false, playing: null, canSit: false, star: 0 };
 const noChange = () => () => {};
@@ -114,6 +115,7 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
   const [showing, setShowing] = useState(false);
   const [reaction, setReaction] = useState({ text: "", at: 0 });
   const together = useSyncExternalStore(engine?.bridge.reaction.subscribe ?? noChange, () => engine?.bridge.reaction.view ?? null, () => null);
+  const shopView = useSyncExternalStore(engine?.bridge.bookshop.subscribe ?? noChange, () => engine?.bridge.bookshop.view ?? null, () => null);
   const entering = useRef(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -341,20 +343,43 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
       <div className="flex flex-col items-center gap-1"><p className="chip rise px-3 py-1 text-sm">{T.vista.star}</p><Go touch={touch} icon="star" label={T.vista.wish} onClick={() => { setWished(hud.star); say(T.vista.wished); emote("sparkle"); }} /></div>
     ) : canSitHere ? <Go touch={touch} icon="sit" label={T.vista.sit} onClick={sit} /> : hud.sitting ? <p className="chip rise px-3 py-1 text-sm">{hud.bothSitting ? T.vista.both : T.vista.alone}</p> : null;
   }
-  // The castle library keeps its own labelled controls, on the hill side and inside.
+  // The castle bookshop & stationery store (with preserved memory gallery frames & island book).
   const libraryDoor = a?.kind === "enter" && a.room === "gallery";
-  if (inLibrary || libraryDoor) {
-    const frame = a?.kind === "spot" && FRAMES.includes(a.id) ? (a.id as FrameId) : null;
+  if (libraryDoor) {
     context = (
-        <Dock title={inLibrary ? T.library.title : T.library.controls} label={T.library.controls} icon="key" gold>
-          {libraryDoor && !unlocked ? <p role="status">{T.library.locked}</p>
-            : libraryDoor ? <Go touch={touch} icon="key" label={T.library.enter} onClick={() => void enter("gallery")} />
-            : a?.kind === "exit" ? <Go touch={touch} icon="door" label={T.library.exit} onClick={() => bridge.current?.scene?.leaveRoom("gallery")} />
-            : frame ? <><Go touch={touch} icon="heart" label={T.library.open(T.library.frames[frame])} onClick={() => { audio.play("page"); setPanel(frame); }} /><p className="text-xs text-[#ffeedd]/75">{T.library.own}</p></>
-            : a?.kind === "spot" && a.id === "book" ? <Go touch={touch} icon="journal" label={T.library.book} onClick={() => { audio.play("page"); setPanel("book"); }} />
-            : <p>{T.library.walk}</p>}
-        </Dock>
+      <Dock title={T.bookshop.title} label={T.library.controls} icon="key" gold>
+        {!unlocked ? <p role="status">{T.library.locked}</p> : <Go touch={touch} icon="key" label={T.library.enter} onClick={() => void enter("gallery")} />}
+      </Dock>
     );
+  } else if (inLibrary) {
+    const frame = a?.kind === "spot" && FRAMES.includes(a.id) ? (a.id as FrameId) : null;
+    const spotId = a?.kind === "spot" ? a.id : null;
+    if (a?.kind === "exit") {
+      context = <Go touch={touch} icon="door" label={T.library.exit} onClick={() => bridge.current?.scene?.leaveRoom("gallery")} />;
+    } else if (frame) {
+      context = (
+        <Dock title={T.library.frames[frame]} label={T.library.controls} icon="heart" gold>
+          <Go touch={touch} icon="heart" label={T.library.open(T.library.frames[frame])} onClick={() => { audio.play("page"); setPanel(frame); }} />
+          <p className="text-xs text-[#ffeedd]/75">{T.library.own}</p>
+        </Dock>
+      );
+    } else if (spotId === "book") {
+      context = <Go touch={touch} icon="journal" label={T.library.book} onClick={() => { audio.play("page"); setPanel("book"); }} />;
+    } else if (spotId === "eya-note") {
+      context = <Go touch={touch} icon="note" label={T.bookshop.noteOpen} onClick={() => { audio.play("heart"); void net.current?.bookshop({ type: "open_note" }); setPanel("eya-note"); }} />;
+    } else if (spotId === "upgrades") {
+      context = <Go touch={touch} icon="upgrade" label={T.bookshop.upgradesOpen} onClick={() => { audio.play("page"); setPanel("upgrades"); }} />;
+    } else if (spotId === "shop-cat") {
+      context = <CatDock net={net} say={say} touch={touch} />;
+    } else if (shopView && (spotId === "shelf-novel" || spotId === "shelf-poetry" || spotId === "shelf-journal" || spotId === "stationery")) {
+      context = <ShelfDock spot={spotId} view={shopView} role={role} net={net} say={say} touch={touch} />;
+    } else if (shopView && spotId === "wrap-desk") {
+      context = <WrapDeskDock view={shopView} role={role} net={net} say={say} touch={touch} />;
+    } else if (shopView && spotId === "register-drop") {
+      context = <DropCounterDock view={shopView} role={role} net={net} say={say} touch={touch} />;
+    } else if (shopView && spotId === "register") {
+      context = <RegisterDock view={shopView} net={net} say={say} touch={touch} />;
+    }
   }
 
   if (hud.playing) context = <NowPlaying kind={hud.playing} onStop={letGo} />;
@@ -370,8 +395,13 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
       {/* top bar */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-3 p-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <div className="min-w-0">
-          {zoneInfo && !expanded && !(inCinema && showing) && <div key={zone!.n} className={`zone-banner panel px-3 py-1.5 ${inCinema ? "mt-10" : ""}`}><p className="pixel-font text-base leading-tight text-[#ffe0a0]">{zoneInfo.name}</p><p className="text-xs text-[#ffeedd]/85">{zoneInfo.blurb}</p></div>}
+          {zoneInfo && !expanded && !(inCinema && showing) && !inLibrary && <div key={zone!.n} className={`zone-banner panel px-3 py-1.5 ${inCinema ? "mt-10" : ""}`}><p className="pixel-font text-base leading-tight text-[#ffe0a0]">{zoneInfo.name}</p><p className="text-xs text-[#ffeedd]/85">{zoneInfo.blurb}</p></div>}
         </div>
+        {inLibrary && shopView && (
+          <div className="hidden min-w-0 flex-1 justify-center md:flex">
+            <BookshopHud view={shopView} role={role} net={net} say={say} onOpenUpgrades={() => setPanel("upgrades")} />
+          </div>
+        )}
         <div className="pointer-events-auto relative flex shrink-0 items-center gap-1">
           <div className="chip flex min-h-9 items-center gap-2 px-2.5 text-xs font-bold" role="status">
             <span className={`h-2 w-2 ${status === "reconnecting" ? "bg-[#ffd27a]" : partnerHere ? "bg-[#7ee0a0]" : "bg-[#8d88a8]"}`} />
@@ -392,6 +422,11 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
         </div>
       </div>
 
+      {inLibrary && shopView && (
+        <div className="pointer-events-none absolute inset-x-0 top-14 z-20 flex justify-center md:hidden">
+          <BookshopHud view={shopView} role={role} net={net} say={say} onOpenUpgrades={() => setPanel("upgrades")} />
+        </div>
+      )}
       {toast && !inCinema && <div role="status" className="panel rise pointer-events-none absolute left-1/2 top-[11.5rem] z-50 w-max max-w-[88vw] -translate-x-1/2 px-4 py-2 text-center text-sm font-bold">{toast}</div>}
 
       {/* reactions: somebody asks, I am waiting, or the other one looks sad */}
@@ -428,12 +463,14 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
         </form>
       </div>
 
-      <Midnight role={role} names={names} zone={zoneId} bridge={bridge} source={midnight} quiet={inCinema && showing} onSoon={inCinema ? say : undefined} />
+      <Midnight role={role} names={names} zone={zoneId} bridge={bridge} source={midnight} quiet={inCinema && showing} hide={inLibrary} onSoon={inCinema ? say : undefined} />
       {panel === "journal" && <Journal onClose={() => setPanel(null)} />}
       {panel === "surprise" && <Surprise mate={mate} onClose={() => setPanel(null)} />}
       {panel === "deck" && <Deck {...act} onClose={() => setPanel(null)} />}
       {panel === "decor" && <Decor {...act} onClose={() => setPanel(null)} />}
-      {panel === "book" && <Book world={world} onClose={() => setPanel(null)} />}
+      {panel === "book" && <Book world={world} extra={shopView ? <BookshopLedgerSection view={shopView} /> : undefined} onClose={() => setPanel(null)} />}
+      {panel === "upgrades" && shopView && <UpgradesModal view={shopView} net={net} say={say} onClose={() => setPanel(null)} />}
+      {panel === "eya-note" && <EyaNoteModal onClose={() => setPanel(null)} />}
       {panel === "films" && engine && <FilmPicker bridge={engine.bridge} net={engine.net} names={names} say={say} onClose={() => setPanel(null)} />}
       {panel && FRAMES.includes(panel) && <FrameCard id={panel as FrameId} onClose={() => setPanel(null)} />}
     </div>

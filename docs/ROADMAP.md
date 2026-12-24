@@ -10,16 +10,16 @@ Legend: ✅ done & evidenced · 🟡 partly done · ⬜ not started · ❌ cut
 
 **M007.3:** Multiplayer cinema selected by owner on Dec 23; local production tests passed. See [cinema guide](M007_3_MIDNIGHT_CINEMA.md) and [observed results](M007_3_TEST_RESULTS.md).
 
-**M007.4:** Advanced multiplayer reactions, built on 23 December from `main` at `db329e6` and **waiting for owner approval** (not merged, not deployed). Eight shared and eight solo reactions, a server-authoritative interaction engine, one reaction menu. No database migration. See [guide](M007_4_REACTIONS.md) and [observed results](M007_4_TEST_RESULTS.md).
+**M007.4:** Advanced multiplayer reactions, built on 23 December from `main` at `db329e6` and **approved, merged and deployed** (main fe539d8). Eight shared and eight solo reactions, a server-authoritative interaction engine, one reaction menu. No database migration. See [guide](M007_4_REACTIONS.md) and [observed results](M007_4_TEST_RESULTS.md).
 
 **Next, in order:**
-0. **Review M007.4** in its preview, read the five new Arabizi lines, then approve or comment.
+0. **Review M007.5** in its isolated bookshop preview; confirm creative approval before merging.
 1. **Read the Arabizi in the game** and adjust `src/i18n/tn.ts` where it does not sound like you two.
 2. **Real devices:** two phones/computers on two networks (release checklist 1, 2, 7, 8). Listen to the music once.
 3. **Add the private letter and photos** from the host menu.
 4. **Full 60-second rehearsal** on a disposable database, then freeze changes until after New Year.
 
-M007.2 and M007.3 are merged. M007.4 is the release candidate; verify the Netlify production deploy after merge and refresh both devices once.
+M007.2–M007.4 are merged. M007.5 is an isolated review candidate; no production merge without owner approval.
 
 ## Priority tiers
 - **P0 (must ship):** invitation access, two players moving together, bridge meeting, plaza, Midnight Hill finale w/ countdown + fireworks + personal message + replay, persistence, mobile+desktop controls, hug/hold hands/sit/wave, chat.
@@ -100,7 +100,7 @@ M007.2 and M007.3 are merged. M007.4 is the release candidate; verify the Netlif
 - [x] Production build and isolated two-browser tests against disposable PostgreSQL
 - [ ] Verify external YouTube playback on real devices and complete the New Year rehearsal
 
-### M007.4 — Advanced Multiplayer Reactions 🟡 **← owner review pending**
+### M007.4 — Advanced Multiplayer Reactions 🟡 **← owner approved; physical-device QA remains**
 - [x] Audit of the couple engine; old one-frame poses and local timers replaced, not duplicated
 - [x] Posable pixel rig, pixel-identical to the walking sheet at rest; three layers so arms go around people
 - [x] Slow Dance, Hug, Hold Hands, Give a Flower, Kiss, Laugh Together, Comfort, High Five; eight acted solo reactions
@@ -108,10 +108,18 @@ M007.2 and M007.3 are merged. M007.4 is the release candidate; verify the Netlif
 - [x] Server-authoritative invitation and performance state: consent, simultaneous wishes, cancel, stop, expiry, distance, disconnect, refresh, late arrival
 - [x] Original sounds and an optional dance song; one reaction menu for desktop, phone and landscape
 - [x] Unit tests, two-session browser suite, isolated demo with a side-by-side mode
-- [ ] Owner approval; five new Arabizi lines read by you two
+- [x] Owner approved and merged
+- [ ] Five new Arabizi lines read by you two
 - [ ] Two real devices on two networks; listening to the sounds once
 - Not included: carrying / piggyback (P2), sitting reactions other than Comfort
 
+### M007.5 — Maktabet Eya / Our Little Bookshop 🟡
+- [x] Walkable castle shop, animated customers, shelves, wrapping, cashier and shop upgrades.
+- [x] Preserve memory frames and server midnight gate; isolated demo for owner review.
+- [x] Local demo sale, build, lint, 135 unit tests including continuous NPC paths.
+- [ ] Owner review, live two-device QA and release integration.
+- [Review guide](M007_5_BOOKSHOP.md).
+ 
 ### M008 — QA (Dec 29) ⬜  · M009 — Release candidate (Dec 30) ⬜  · M010 — Launch (Dec 31) ⬜
 See [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 

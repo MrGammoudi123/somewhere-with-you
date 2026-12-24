@@ -235,12 +235,15 @@ export function Fire({ touch, ...p }: ActivityProps & { touch: boolean }) {
   return <button className="btn btn-gold rise pointer-events-auto !min-h-12" data-primary="" disabled={busy} onClick={() => run({ type: "home.fire", on: !on })}><Icon name="lantern" />{on ? T.home.fireOff : T.home.fireOn}<KeyHint touch={touch} /></button>;
 }
 
-export function Book({ world, onClose }: { world: WorldView; onClose: () => void }) {
+export function Book({ world, extra, onClose }: { world: WorldView; extra?: React.ReactNode; onClose: () => void }) {
   const s = T.library.bookStats;
   const rows = [s.time(...hm(world.together.minutes)), s.pizza(world.cafe.made.pizza), s.coffee(world.cafe.made.coffee), s.water(world.garden.waterings), s.flowers(world.flowers.n)];
   return (
     <Modal title={T.library.bookTitle} icon="journal" onClose={onClose}>
-      <ul className="bg-[#fff3e0] p-4 text-[#3a2a55]" style={{ boxShadow: "inset 0 0 0 3px #d9c39a" }}>{rows.map((r) => <li key={r} className="pixel-font border-b border-dashed border-[#c9b590] py-2 text-base last:border-0">{r}</li>)}</ul>
+      <div className="bg-[#fff3e0] p-4 text-[#3a2a55]" style={{ boxShadow: "inset 0 0 0 3px #d9c39a" }}>
+        <ul>{rows.map((r) => <li key={r} className="pixel-font border-b border-dashed border-[#c9b590] py-2 text-base last:border-0">{r}</li>)}</ul>
+        {extra}
+      </div>
       <p className="mt-3 text-center text-xs text-[#ffeedd]/75">{T.library.bookFoot}</p>
     </Modal>
   );

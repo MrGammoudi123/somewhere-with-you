@@ -61,6 +61,17 @@ const ART = {
   shrink: ["W........W", ".W.W..W.W.", "..WW..WW..", ".WWW..WWW.", "..........", "..........", ".WWW..WWW.", "..WW..WW..", ".W.W..W.W.", "W........W"],
   screen: ["..........", "YYY....YYY", "Y........Y", "..WWWWWW..", "..WVVVVW..", "..WVVVVW..", "..WWWWWW..", "Y........Y", "YYY....YYY", ".........."],
   popcorn: ["...YWY....", ".YWWYWWY..", "YWYWWWYWY.", ".WWYWYWW..", ".RWRWRWR..", ".RWRWRWR..", ".RWRWRWR..", ".RWRWRWR..", "..RWRWR...", ".........."],
+  book: [".GGGGGGGG.", ".GYYYYYYG.", ".GGGGGGGG.", ".GGWWWWGG.", ".GGGGGGGG.", ".GYYYYYYG.", ".GGGGGGGG.", ".GWWWWWWG.", ".GGGGGGGG.", ".........."],
+  poetry: [".RRRRRRRR.", ".RPPPPYYR.", ".RRPRPRRR.", ".RPPPPYYR.", ".RRRRRRRR.", ".RPPPRRRR.", ".RRRRRRRR.", ".WWWWWWWR.", ".RRRRRRRR.", ".........."],
+  pen: [".......RR.", "......RRR.", ".....YYR..", "....YYY...", "...YYY....", "..KKY.....", ".KKKK.....", ".KKKK.....", ".KKKK.....", ".........."],
+  washi: [".PP.YY.BB.", ".PP.YY.BB.", ".PP.YY.BB.", ".WW.WW.WW.", ".PP.YY.BB.", ".PP.YY.BB.", ".PP.YY.BB.", "..........", "..........", ".........."],
+  bookmark: ["...YYYY...", "...GGGG...", "...GWWG...", "...GWWG...", "...GGGG...", "...GGGG...", "...GGGG...", "...G..G...", "...P..P...", "...P..P..."],
+  cash: ["..YYYYYY..", ".YWWWWWWY.", ".YYYYYYYY.", "YYGGGGGGYY", "YYGYYYYGYY", "YYGYYYYGYY", "YYGGGGGGYY", "DDDDDDDDDD", "DDDDYYDDDD", "DDDDDDDDDD"],
+  ribbon: [".PP....PP.", "PPPP..PPPP", ".PPYYYYPP.", "..TTTTTT..", ".TTTPTTTT.", ".TTTPTTTT.", ".TTTYYTTT.", ".TTTPTTTT.", ".TTTTTTTT.", ".........."],
+  cat: [".O......O.", ".OO....OO.", ".OOOOOOOO.", ".OKOOOKOO.", ".OOOPPOOO.", ".OOOOOOOO.", "..OOOOOOO.", "..O.O.O.OO", "..........", ".........."],
+  upgrade: ["....YY....", "...YYYY...", "..YYWWYY..", ".YYYYYYYY.", "...YYYY...", "...YYYY...", "...YYYY...", "...YYYY...", "..YYYYYY..", ".........."],
+  note: ["..........", "WWWWWWWWWW", "WLLWWWWLLW", "WWWLWWLWWW", "WWWWRRWWWW", "WWWWWWLWWW", "WLLWWWWLLW", "WWWWWWWWWW", "..........", ".........."],
+  bell: ["....YY....", "...YYYY...", "..YYWWYY..", "..YYYYYY..", "..YYYYYY..", ".YYYYYYYY.", ".YYYYYYYY.", "YYYYYYYYYY", "....WW....", ".........."],
 } as const;
 export type IconName = keyof typeof ART;
 

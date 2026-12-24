@@ -7,8 +7,11 @@ import { Avatar } from "./avatar";
 import { EMOJI, type Dir, type GameBridge, type HudState } from "./bridge";
 import { FRAME_H, makeCharacterSheet } from "./character";
 import { lengthOf, solo, soloLength, SOLO_CUES, SOLOS, type Fx, type Solo } from "./choreography";
+import { BookshopStage } from "./bookshop-stage";
 import { CinemaStage } from "./cinema-stage";
 import { linkTarget, shootingStar } from "./couple";
+import { COUNTER_ANCHORS, GALLERY, SHOP_SPOTS } from "./gallery";
+import { findMatchingCustomer, ITEM_BY_ID } from "@/lib/bookshop";
 import { HEART, HORIZON, makeInteriors, ROOM_LIGHT, VISTA_EXTRA, type Light } from "./interiors";
 import { LightMap } from "./light";
 import { hash2, MAP_H, MAP_W, TILE, zoneAt } from "./map";
@@ -93,7 +96,8 @@ class WorldScene extends Phaser.Scene {
   /** How long this player has been pushing to walk away, in ms. */
   private push = 0;
   private workUntil = 0;
-  // cinema
+  // bookshop & cinema
+  private shopStage!: BookshopStage;
   private stage!: CinemaStage;
   private marquee: Phaser.GameObjects.Image[] = [];
   private walk: { pts: Point[]; seat: Seat } | null = null;
@@ -187,6 +191,7 @@ class WorldScene extends Phaser.Scene {
     // --- rooms
     makeInteriors(this);
     for (const r of Object.values(ROOMS)) this.roomArt.push({ id: r.id, o: this.add.image(r.x, r.y, `room-${r.id}`).setOrigin(0).setDepth(-8) });
+    this.shopStage = new BookshopStage(this);
     this.stage = new CinemaStage(this);
     const cafe = ROOMS["cafe-in"], home = ROOMS["home-in"], vista = ROOMS.vista;
     this.wip = this.add.image(cafe.x + 164, 75, "wip-pizza-0").setOrigin(0.5, 1).setDepth(75).setVisible(false);
@@ -267,6 +272,7 @@ class WorldScene extends Phaser.Scene {
     const cam = this.cameras.main, w = this.scale.width, h = this.scale.height, r = this.room;
     for (const o of this.island) o.setVisible(!r);
     for (const a of this.roomArt) a.o.setVisible(a.id === r?.id);
+    this.shopStage?.setVisible(r?.id === "gallery");
     if (r) { for (const m of [...this.butterflies]) m.s.setVisible(false); } else { this.seen = undefined; }
     const wide = Math.max(2, Math.min(4, Math.floor(Math.min(w / 300, h / 190))));
     cam.stopFollow();
@@ -780,6 +786,34 @@ class WorldScene extends Phaser.Scene {
       if (c.step >= TASK_STEPS || (!c.a && c.b !== b.me.role)) spots.push({ x: x + 126, y: 58 });
       if (c.step >= TASK_STEPS || (!c.b && c.a !== b.me.role)) spots.push({ x: x + 202, y: 58 });
     }
+    if (room?.id === "gallery" && b.bookshop.view) {
+      const sv = b.bookshop.view;
+      const myHand = sv.hands[b.me.role];
+      const paying = sv.customers.some((cu) => cu.phase === "at_register");
+      if (paying && (b.me.role === "host" || !sv.customers.some((cu) => cu.phase === "waiting"))) {
+        spots.push({ x: COUNTER_ANCHORS.register.x, y: 74 });
+      }
+      if (myHand?.items.length) {
+        const match = findMatchingCustomer(sv, myHand);
+        if (match) {
+          if (match.wantWrap && !myHand.wrapped) spots.push({ x: GALLERY.x + 160, y: 100 });
+          else spots.push({ x: COUNTER_ANCHORS.parcel.x, y: 84 });
+        } else {
+          const need = sv.customers.find((cu) => cu.phase === "waiting" || cu.phase === "browsing");
+          const miss = need?.items.find((id) => !myHand.items.includes(id));
+          if (miss) {
+            const sp = SHOP_SPOTS.find((q) => q.id === ITEM_BY_ID[miss].source);
+            if (sp) spots.push({ x: sp.x - 18, y: sp.y - 24 });
+          }
+        }
+      } else {
+        const waiting = sv.customers.find((cu) => cu.phase === "waiting" || cu.phase === "browsing");
+        if (waiting && (b.me.role === "guest" || !paying)) {
+          const sp = SHOP_SPOTS.find((q) => q.id === ITEM_BY_ID[waiting.items[0]].source);
+          if (sp) spots.push({ x: sp.x - 18, y: sp.y - 24 });
+        }
+      }
+    }
     if (!room && !(g.plantedAt && g.day === tunisDay(b.serverNow()) && g.today[b.me.role]) && !(g.dug === b.me.role && !g.plantedAt)) spots.push({ x: TREE_PLOT.x, y: TREE_PLOT.y - 24 - treeStage(g) * 13 });
     this.arrows.forEach((s, i) => { const q = spots[i]; s.setVisible(!!q); if (q) s.setPosition(q.x, Math.round(q.y + Math.sin(time / 260) * 2)); });
 
@@ -801,10 +835,16 @@ class WorldScene extends Phaser.Scene {
       this.lightmap.draw(view, fx.ambient, 1, [...fx.lights, ...avatars], time);
     } else {
       const l = ROOM_LIGHT[room.id], hx = ROOMS["home-in"].x, h = b.world.home;
-      const extra: Light[] = room.id !== "home-in" ? [] : [
+      let extra: Light[] = room.id !== "home-in" ? [] : [
         ...(h.fire ? [{ x: hx + 144, y: 66, r: 104, c: "fire" as const, a: 0.95, flicker: 1.2 }] : []),
         ...(h.light === 1 ? [0, 1, 2, 3].map((i) => ({ x: hx + 40 + i * 70, y: 26, r: 62, c: "warm" as const, a: 0.6 })) : [{ x: hx + 212, y: h.light ? 34 : 40, r: 82, c: "warm" as const, a: 0.9, flicker: h.light ? 0.6 : 0 }]),
       ];
+      if (room.id === "gallery") {
+        const mePos = { x: this.me.x, y: this.me.y, visible: true };
+        const matePos = this.partner?.sprite.visible ? { x: this.partner.x, y: this.partner.y, visible: true } : { x: 0, y: 0, visible: false };
+        const players = b.me.role === "host" ? { host: mePos, guest: matePos } : { host: matePos, guest: mePos };
+        extra = this.shopStage.update(time, delta, b.bookshop.view, b.now(), players);
+      }
       this.lightmap.draw(view, l.ambient, 1, [...l.lights, ...extra, ...avatars], time);
     }
 
