@@ -22,14 +22,16 @@ import Icon, { type IconName } from "./Icon";
 import Journal from "./Journal";
 import { FrameCard, Surprise } from "./Memories";
 import Midnight from "./Midnight";
+import Relationship from "./Relationship";
 import { AskCard, NowPlaying, ReactionTray, SadNudge, WaitCard } from "./Reactions";
 
 export type Info = {
   me: { id: number; role: Role; name: string; appearance: Appearance; onboarded: boolean };
   partner: { name: string; appearance: Appearance; role: string } | null;
   position: { x: number; y: number; dir: "up" | "down" | "left" | "right" } | null;
+  relationship?: { startDate: string; serverNow: number; sample?: boolean } | null;
 };
-type Panel = "journal" | "deck" | "decor" | "book" | "surprise" | "films" | "upgrades" | "eya-note" | FrameId;
+type Panel = "relationship" | "journal" | "deck" | "decor" | "book" | "surprise" | "films" | "upgrades" | "eya-note" | FrameId;
 const FRAMES: readonly string[] = ["library", "pizza", "months"];
 const IDLE: HudState = { action: null, near: false, sitting: false, bothSitting: false, linked: false, playing: null, canSit: false, star: 0 };
 const noChange = () => () => {};
@@ -139,6 +141,7 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
     // Someone who left while seated comes back standing next to the bench, not inside it.
     const pos = { ...nearestFree(saved), dir: saved.dir };
     const b = new GameBridge(info.me, pos, roomAt(pos)?.id ?? "arrival");
+    if (info.relationship) b.syncClock(info.relationship.serverNow, 0);
     bridge.current = b;
     let counter = 0;
     // Walking on closes what belonged to the last place. The very first report is only "you are here":
@@ -410,6 +413,7 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
           <button className="btn btn-icon" aria-label={T.menu.label} aria-expanded={menu} onClick={() => setMenu((v) => !v)}><Icon name="menu" size={18} /></button>
           {menu && (
             <nav className="panel rise absolute right-0 top-13 w-60 py-1">
+              {info.relationship && <Item icon="heart" label={T.relationship.title} onClick={() => { setMenu(false); setPanel("relationship"); }} />}
               <Item icon="journal" label={T.menu.journal} onClick={() => { setMenu(false); setPanel("journal"); }} />
               {role === "host" && !unlocked && <Item icon="gift" label={T.menu.surprise} onClick={() => { setMenu(false); setPanel("surprise"); }} />}
               <Item icon="chat" label={showLog ? T.menu.chatOff : T.menu.chatOn} onClick={() => { setMenu(false); setShowLog((v) => !v); }} />
@@ -464,6 +468,7 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
       </div>
 
       <Midnight role={role} names={names} zone={zoneId} bridge={bridge} source={midnight} quiet={inCinema && showing} hide={inLibrary} onSoon={inCinema ? say : undefined} />
+      {panel === "relationship" && info.relationship && <Relationship startDate={info.relationship.startDate} now={clock || info.relationship.serverNow} names={[names.host, names.guest]} sample={info.relationship.sample} onClose={() => setPanel(null)} />}
       {panel === "journal" && <Journal onClose={() => setPanel(null)} />}
       {panel === "surprise" && <Surprise mate={mate} onClose={() => setPanel(null)} />}
       {panel === "deck" && <Deck {...act} onClose={() => setPanel(null)} />}

@@ -112,6 +112,7 @@ function ReviewPanel({ place, role }: { place: Place; role: "host" | "guest" }) 
 }
 
 export default function RehearsalPreview() {
+  const [sampleNow] = useState(() => Date.now());
   const search = useSyncExternalStore(noChange, readQuery, () => null);
   const q = new URLSearchParams(search ?? "");
   const raw = q.get("place");
@@ -139,6 +140,7 @@ export default function RehearsalPreview() {
     me: { id: role === "host" ? 1 : 2, role, onboarded: true, ...DEMO[role] },
     partner: { role: mate, ...DEMO[mate] },
     position: pos,
+    relationship: { startDate: "2025-01-15", serverNow: sampleNow, sample: true },
   };
 
   return (
