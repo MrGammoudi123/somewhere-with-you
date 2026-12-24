@@ -7,12 +7,14 @@ import type { Role } from "@/lib/activities";
 import { getMe } from "@/lib/auth";
 import { parseEnvelope, viewCinema } from "@/lib/cinema";
 import { runCinema } from "@/lib/cinema-server";
+import { crossSite, refused } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 /** The shared screen. Clients send intentions; only the server changes what is playing. */
 export async function POST(req: Request) {
+  if (crossSite(req)) return refused();
   const t1 = Date.now();
   const me = await getMe();
   if (!me) return json({ error: T.err.unauthorized }, 401);

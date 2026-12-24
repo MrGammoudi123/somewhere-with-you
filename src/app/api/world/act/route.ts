@@ -5,12 +5,14 @@ import { nearSpot } from "@/game/rooms";
 import { errText, T } from "@/i18n/tn";
 import { applyAct, KEYS, readWorld, viewFor, type Act, type Role } from "@/lib/activities";
 import { getMe } from "@/lib/auth";
+import { crossSite, refused } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
 /** Café, question cards, garden and home. The client sends an intention; the server owns the result. */
 export async function POST(req: Request) {
+  if (crossSite(req)) return refused();
   const me = await getMe();
   if (!me) return json({ error: T.err.unauthorized }, 401);
   const act = (await req.json().catch(() => null)) as Act | null;

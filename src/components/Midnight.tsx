@@ -3,7 +3,7 @@ import { gameRequest } from "@/lib/game-request";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameBridge } from "@/game/bridge";
 import { T } from "@/i18n/tn";
-import { countdownText, estimatedNow, remainingSeconds, revealPhase, type MidnightState, type Role } from "@/lib/midnight";
+import { countdownText, estimatedNow, remainingSeconds, revealPhase, skyReached, type MidnightState, type Role } from "@/lib/midnight";
 import Fireworks from "./Fireworks";
 import Icon from "./Icon";
 import { loadMemories } from "./Memories";
@@ -14,7 +14,7 @@ type Sample = MidnightState & { receivedAt: number };
  * Countdown, lanterns and finale. Samples of the server clock arrive with the normal sync,
  * so there is no separate polling until the last seconds, when confirmation must be prompt.
  */
-export default function Midnight({ role, names, zone, bridge, source, quiet, hide, onSoon }: { role: Role; names: Record<Role, string>; zone: string; bridge: React.RefObject<GameBridge | null>; source: React.RefObject<((m: MidnightState) => void) | null>; quiet?: boolean; hide?: boolean; onSoon?: (t: string) => void }) {
+export default function Midnight({ role, names, zone, bridge, source, quiet, hide, onSoon, onLastMinute }: { role: Role; names: Record<Role, string>; zone: string; bridge: React.RefObject<GameBridge | null>; source: React.RefObject<((m: MidnightState) => void) | null>; quiet?: boolean; hide?: boolean; onSoon?: (t: string) => void; onLastMinute?: (t: string) => void }) {
   const [sample, setSample] = useState<Sample | null>(null);
   const [mono, setMono] = useState(0);
   const [error, setError] = useState("");
@@ -22,6 +22,8 @@ export default function Midnight({ role, names, zone, bridge, source, quiet, hid
   const [closedEvent, setClosedEvent] = useState("");
   const [replayAt, setReplayAt] = useState<number | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [letterFailed, setLetterFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [open, setOpen] = useState<boolean | null>(null);
   const last = useRef(0);
   const accept = useCallback((s: MidnightState) => {
@@ -46,15 +48,16 @@ export default function Midnight({ role, names, zone, bridge, source, quiet, hid
   const at = sample?.eventAt ?? null;
   const now = sample ? estimatedNow(sample, mono) : 0;
   const confirmed = !!sample && at !== null && sample.serverNow >= at;
-  const elapsed = confirmed && at !== null ? Math.max(0, now - at) : -1;
+  const reached = !!sample && skyReached(sample, now);
+  const elapsed = reached && at !== null ? Math.max(0, now - at) : -1;
   const eventKey = sample ? sample.mode + ":" + at : "";
-  const automatic = confirmed && zone === "hill" && closedEvent !== eventKey;
+  const automatic = reached && zone === "hill" && closedEvent !== eventKey;
   const showing = automatic || replayAt !== null;
   const playback = replayAt !== null ? Math.max(0, mono - replayAt) : elapsed;
   const phase = revealPhase(playback);
   const left = at === null ? Infinity : at - now;
   const nightfall = left <= 60_000;
-  const celebration = (confirmed && elapsed >= 1500) || (replayAt !== null && playback >= 1500);
+  const celebration = (reached && elapsed >= 1500) || (replayAt !== null && playback >= 1500);
 
   const lively = showing || (left < 90_000 && !confirmed);
   useEffect(() => {
@@ -75,12 +78,27 @@ export default function Midnight({ role, names, zone, bridge, source, quiet, hid
     b.galleryUnlocked = confirmed;
     b.finaleOpen = showing;
   }, [bridge, sample, celebration, nightfall, confirmed, showing]);
+  // The letter: fetched when the sky opens, asked for again until it arrives, never shown as
+  // "empty" just because a request failed.
   useEffect(() => {
-    if (!showing) return;
-    let live = true;
-    void loadMemories().then((m) => live && m && setMessage(m.message));
-    return () => { live = false; };
-  }, [showing]);
+    if (!showing || message !== null) return;
+    let live = true, retry: ReturnType<typeof setTimeout> | undefined;
+    void loadMemories().then((m) => {
+      if (!live) return;
+      if (m) { setMessage(m.message); setLetterFailed(false); }
+      else { setLetterFailed(true); retry = setTimeout(() => setAttempt((n) => n + 1), Math.min(15_000, 2000 * (attempt + 1))); }
+    });
+    return () => { live = false; clearTimeout(retry); };
+  }, [showing, message, attempt]);
+
+  // One soft word in the last minute for whoever is not on the hill yet.
+  const lastMinute = at !== null && !reached && left > 0 && left <= 60_000 && zone !== "hill";
+  const told = useRef<number | null>(null);
+  useEffect(() => {
+    if (!lastMinute || !onLastMinute || told.current === at) return;
+    told.current = at;
+    onLastMinute(T.midnight.lastMinute);
+  }, [lastMinute, at, onLastMinute]);
 
   // Watching a film must never make anyone miss midnight: one gentle nudge in the last ten minutes.
   const soon = at !== null && !confirmed && left > 0 && left <= 600_000;
@@ -164,6 +182,12 @@ export default function Midnight({ role, names, zone, bridge, source, quiet, hid
                 <div aria-hidden="true" className="my-2 flex justify-center gap-4"><span className="flick"><Icon name="lantern" size={34} /></span><span className="flick" style={{ animationDelay: ".4s" }}><Icon name="lantern" size={34} /></span></div>
                 <h2 className="pixel-font text-4xl font-semibold">{T.midnight.done}</h2>
                 <p className="mt-2">{T.midnight.line}</p>
+                {message === null && (
+                  <div role="status" className="mt-3 text-sm text-[#ffe0a0]">
+                    <p>{letterFailed ? T.midnight.letterRetry : T.midnight.letterLoading}</p>
+                    {letterFailed && <button className="btn btn-sm mt-1" onClick={() => { setLetterFailed(false); setAttempt((n) => n + 1); }}>{T.midnight.retry}</button>}
+                  </div>
+                )}
                 {message && <div className="mt-3 whitespace-pre-wrap break-words bg-[#fff3e0] p-3 text-left text-[#3a2a55]" style={{ boxShadow: "inset 0 0 0 3px #d9c39a" }}>{message}</div>}
                 {message === "" && role === "host" && <p className="mt-3 text-xs text-[#ffe0a0]">{T.midnight.noMessage}</p>}
                 <p className="mt-3 flex items-center justify-center gap-2 text-sm"><Icon name="key" />{T.midnight.key}</p>

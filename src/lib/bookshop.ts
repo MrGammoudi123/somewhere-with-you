@@ -4,7 +4,7 @@
  */
 import type { Appearance } from "@/db/schema";
 import type { Dir } from "@/game/bridge";
-import { GALLERY, GALLERY_SOLIDS, galleryCollides, SHOP_WAYPOINTS, type BookshopSpotId } from "@/game/gallery";
+import { GALLERY, GALLERY_SOLIDS, galleryCollides, SHOP_SPOTS, SHOP_WAYPOINTS, type BookshopSpotId } from "@/game/gallery";
 import type { Role } from "./activities";
 
 export const BOOKSHOP_KEY = "m008:bookshop";
@@ -249,6 +249,8 @@ export type BookshopState = {
   noteOpened: boolean;
   lastEvent: ShopToast | null;
   eventSeq: number;
+  /** Recently applied command ids, so a re-delivered request never applies twice. */
+  seen?: string[];
 };
 
 export const LEVEL_THRESHOLDS = [0, 3, 7, 13, 22] as const;
@@ -487,6 +489,7 @@ export function readBookshop(raw: unknown, now = Date.now()): BookshopState {
     ...r,
     upgrades: Array.isArray(r.upgrades) ? r.upgrades.filter((u): u is UpgradeId => u in UPGRADE_BY_ID) : [],
     customers: Array.isArray(r.customers) ? r.customers : [],
+    seen: Array.isArray(r.seen) ? r.seen : [],
     parcels: Array.isArray(r.parcels) ? r.parcels : [],
     hands: {
       host: r.hands?.host ?? null,
@@ -796,9 +799,43 @@ export function applyBookshop(state: BookshopState, cmd: BookshopCmd, ctx: Books
 
 export type BookshopView = BookshopState;
 
+const SEEN_MAX = 40;
+/**
+ * One press, one effect. The client gives every press its own id and reuses it when it retries,
+ * so two intentional picks are two ids, while a re-delivered request is recognised and ignored.
+ */
+export function applyBookshopOnce(state: BookshopState, cmd: BookshopCmd, cmdId: string | null, ctx: BookshopCtx): BookshopOutcome {
+  const key = cmdId ? `${ctx.role}:${cmdId}` : null;
+  if (key && state.seen?.includes(key)) return { ok: true, event: "duplicate" };
+  const out = applyBookshop(state, cmd, ctx);
+  if (out.ok && key) state.seen = [...(state.seen ?? []), key].slice(-SEEN_MAX);
+  return out;
+}
+
+/** The station a command has to be sent from. Commands not listed work anywhere in the shop. */
+export function stationFor(cmd: BookshopCmd): BookshopSpotId | null {
+  switch (cmd.type) {
+    case "pick": return ITEM_BY_ID[cmd.item]?.source ?? null;
+    case "wrap": return "wrap-desk";
+    case "serve": return "register-drop";
+    case "checkout": return "register";
+    case "buy_upgrade": return "upgrades";
+    case "pet_cat": return "shop-cat";
+    default: return null;
+  }
+}
+/** Generous on purpose: a step of network lag must never refuse somebody standing at the counter. */
+export function atStation(cmd: BookshopCmd, at: Point): boolean {
+  const id = stationFor(cmd);
+  if (!id) return true;
+  const spot = SHOP_SPOTS.find((s) => s.id === id);
+  return !spot || Math.hypot(at.x - spot.x, at.y - spot.y) <= spot.r + 28;
+}
+
 export function viewBookshop(state: BookshopState): BookshopView {
+  const { seen: _seen, ...rest } = state;
   return {
-    ...state,
+    ...rest,
     upgrades: [...state.upgrades],
     customers: state.customers.map((c) => ({ ...c, items: [...c.items], path: [...c.path] })),
     parcels: state.parcels.map((p) => ({ ...p, items: [...p.items] })),

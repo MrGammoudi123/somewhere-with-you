@@ -149,10 +149,10 @@ describe("pace in front of the screen", () => {
   it("asks often enough for a partner's pause to arrive quickly, without busy polling", () => {
     const calm = { moving: false, partnerOnline: true, hidden: false, quietMs: 60_000 };
     expect(syncDelay({ ...calm, watching: true })).toBe(WATCH_SYNC_MS);
-    expect(syncDelay({ ...calm, quietMs: 0, watching: true })).toBe(250);
+    expect(syncDelay({ ...calm, quietMs: 0, watching: true })).toBe(350);
     expect(syncDelay({ ...calm, partnerOnline: false, watching: true })).toBe(WATCH_SYNC_MS);
     expect(syncDelay({ ...calm, hidden: true, watching: true })).toBe(3000);
-    expect(syncDelay(calm)).toBe(900);
+    expect(syncDelay(calm)).toBe(3000); // M008: idle together settles to 3 s
   });
 });
 

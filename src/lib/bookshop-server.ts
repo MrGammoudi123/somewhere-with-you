@@ -3,25 +3,24 @@ import { db } from "@/db";
 import { worldState } from "@/db/schema";
 import { BOOKSHOP_KEY, emptyBookshop, readBookshop, tickBookshop, type BookshopState } from "./bookshop";
 
-export async function readBookshopRow(): Promise<BookshopState> {
+/**
+ * The shared shop as it is right now. The first visit creates the row, and whenever a timer has
+ * moved something on, the result is stored under the shop lock and THAT stored state is returned.
+ */
+export async function tendBookshop(now: number): Promise<BookshopState> {
   const [row] = await db.select().from(worldState).where(eq(worldState.key, BOOKSHOP_KEY)).limit(1);
-  const state = readBookshop(row?.value);
-  return state;
-}
-
-export async function tendBookshop(current: BookshopState, active: boolean, now: number): Promise<BookshopState> {
-  if (!active) return current;
-  const changed = tickBookshop(current, now);
-  if (changed) {
-    await db.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(735920, 5)`);
-      const [row] = await tx.select().from(worldState).where(eq(worldState.key, BOOKSHOP_KEY)).limit(1);
-      const fresh = row ? readBookshop(row.value, now) : emptyBookshop(now);
-      if (tickBookshop(fresh, now) || !row) {
-        const value = { value: fresh, updatedAt: new Date(now) };
-        await tx.insert(worldState).values({ key: BOOKSHOP_KEY, ...value }).onConflictDoUpdate({ target: worldState.key, set: value });
-      }
-    });
+  if (row) {
+    const state = readBookshop(row.value, now);
+    if (!tickBookshop(state, now)) return state; // nothing moved: no lock, no write
   }
-  return current;
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(735920, 5)`);
+    const [locked] = await tx.select().from(worldState).where(eq(worldState.key, BOOKSHOP_KEY)).limit(1);
+    const fresh = locked ? readBookshop(locked.value, now) : emptyBookshop(now);
+    if (tickBookshop(fresh, now) || !locked) {
+      const set = { value: fresh, updatedAt: new Date(now) };
+      await tx.insert(worldState).values({ key: BOOKSHOP_KEY, ...set }).onConflictDoUpdate({ target: worldState.key, set });
+    }
+    return fresh;
+  });
 }

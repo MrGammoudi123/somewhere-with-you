@@ -1,3 +1,4 @@
+import { HEARTBEAT_MS, PARTNER_TIMEOUT_MS } from "@/lib/world";
 import { describe, expect, it } from "vitest";
 import { linkTarget, shootingStar, STAR_EVERY, STAR_MS } from "@/game/couple";
 import { reachable, SPAWNS, TILE } from "@/game/map";
@@ -80,10 +81,14 @@ describe("couple movement", () => {
 describe("network pacing", () => {
   const base = { moving: false, partnerOnline: true, hidden: false, quietMs: 0 };
   it("is fast while moving and quiet when nothing happens, always inside the presence window", () => {
-    expect(syncDelay({ ...base, moving: true })).toBe(100);
-    expect(syncDelay(base)).toBe(250);
-    expect(syncDelay({ ...base, quietMs: 60_000 })).toBe(900);
-    expect(syncDelay({ ...base, partnerOnline: false, quietMs: 60_000 })).toBe(2000);
-    expect(syncDelay({ ...base, hidden: true, moving: true })).toBeLessThan(8000 / 2);
+    // M008 budget: 5 Hz movement (interpolated on screen), 3 s when two people are settled.
+    expect(syncDelay({ ...base, moving: true })).toBe(200);
+    expect(syncDelay({ ...base, moving: true, partnerOnline: false })).toBe(1000);
+    expect(syncDelay(base)).toBe(350);
+    expect(syncDelay({ ...base, quietMs: 60_000 })).toBe(3000);
+    expect(2 * (3_600_000 / syncDelay({ ...base, quietMs: 60_000 }))).toBeLessThanOrEqual(2400);
+    expect(syncDelay({ ...base, partnerOnline: false, quietMs: 60_000 })).toBe(3000);
+    // every pace, including the heartbeat that skips unchanged writes, stays inside the presence window
+    expect(syncDelay({ ...base, quietMs: 60_000 }) + HEARTBEAT_MS).toBeLessThan(PARTNER_TIMEOUT_MS - 2000);
   });
 });

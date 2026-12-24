@@ -35,3 +35,13 @@ export function rehearsalAllowed(env: Record<string, string | undefined>, reques
       ["/arena_test", "/swy_rehearsal"].includes(db.pathname);
   } catch { return false; }
 }
+
+/**
+ * Whether the sky may open. Normally the server has said so. If the network drops in the last
+ * seconds, a second past the target on the server-anchored clock is enough: the estimate is built
+ * from a sample that was already old when it arrived, so it can run late but never early.
+ * The castle and the letter still wait for the server itself.
+ */
+export const OFFLINE_GRACE_MS = 1000;
+export const skyReached = (s: { serverNow: number; eventAt: number | null }, estimate: number) =>
+  s.eventAt !== null && (s.serverNow >= s.eventAt || estimate >= s.eventAt + OFFLINE_GRACE_MS);

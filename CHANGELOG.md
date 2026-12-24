@@ -1,3 +1,10 @@
+# M008 — Reliability and hosting efficiency
+
+- Adaptive multiplayer transport, tab handoff, reconnect and idle/background suspension.
+- Lower presence-write frequency, shared bookshop transaction and deduplication fixes.
+- Invitation throttling, cross-site protection, midnight letter retry and accessibility options.
+- No migrations or runtime dependency changes; Vercel production review guard.
+
 # Changelog
 
 ## M007.4 — Advanced Multiplayer Reactions (23 December 2026, awaiting approval)

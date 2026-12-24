@@ -6,6 +6,8 @@ import { MIDNIGHT_AT, REHEARSAL_MS, rehearsalAllowed, type MidnightState, type R
 
 import { LANTERN_KEYS, midnightState, rehearsal } from "@/lib/midnight-server";
 import { T } from "@/i18n/tn";
+import { PARTNER_TIMEOUT_MS } from "@/lib/world";
+import { crossSite, refused } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -18,6 +20,7 @@ export async function GET(req: Request) {
   return json(await state(req));
 }
 export async function POST(req: Request) {
+  if (crossSite(req)) return refused();
   const me = await getMe();
   if (!me || (me.role !== "host" && me.role !== "guest")) return json({ error: T.err.unauthorized }, 401);
   const body = await req.json().catch(() => null) as { action?: unknown } | null;
@@ -34,7 +37,7 @@ export async function POST(req: Request) {
   if (eventAt === null || Date.now() >= eventAt) return json({ error: T.err.ceremony }, 409);
   const [pos] = await db.select().from(presence).where(eq(presence.playerId, me.id));
   // Actual last synced coordinates around the central bridge, not a client zone string.
-  if (!pos || Date.now() - pos.updatedAt.getTime() > 10_000 ||
+  if (!pos || Date.now() - pos.updatedAt.getTime() > PARTNER_TIMEOUT_MS ||
       pos.x < 28 * 16 || pos.x >= 32 * 16 || pos.y < 35 * 16 || pos.y >= 41 * 16) {
     return json({ error: T.err.bridge }, 409);
   }

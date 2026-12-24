@@ -4,6 +4,7 @@ import { countFlower } from "@/lib/activities-server";
 import { getMe, getPartner } from "@/lib/auth";
 import { parseReaction, viewReaction } from "@/lib/reactions";
 import { runReaction } from "@/lib/reactions-server";
+import { crossSite, refused } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -13,6 +14,7 @@ const json = (body: unknown, status = 200) => Response.json(body, { status, head
  * carries the current state, so the sender never has to guess what happened.
  */
 export async function POST(req: Request) {
+  if (crossSite(req)) return refused();
   const t1 = Date.now();
   const me = await getMe();
   if (!me) return json({ error: T.err.unauthorized }, 401);

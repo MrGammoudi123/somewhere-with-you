@@ -1,10 +1,11 @@
-import { eq, like } from "drizzle-orm";
+import { like, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { worldState } from "@/db/schema";
 import { GALLERY_FRAMES } from "@/game/gallery";
 import { T } from "@/i18n/tn";
 import { getMe } from "@/lib/auth";
 import { galleryUnlocked } from "@/lib/midnight-server";
+import { crossSite, refused } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
 const PREFIX = "m0072:memory:";
@@ -32,6 +33,7 @@ export async function GET(req: Request) {
 }
 
 export async function PUT(req: Request) {
+  if (crossSite(req)) return refused();
   const me = await getMe();
   if (!me) return json({ error: T.err.unauthorized }, 401);
   if (!galleryUnlocked(req) && me.role !== "host") return json({ error: T.err.locked }, 403);
@@ -40,8 +42,9 @@ export async function PUT(req: Request) {
   if (!b || (!isFrame && b.id !== "finale")) return json({ error: T.err.generic }, 400);
   if (b.id === "finale" && me.role !== "host") return json({ error: T.err.host }, 403);
   const key = PREFIX + b.id;
-  const [row] = await db.select().from(worldState).where(eq(worldState.key, key)).limit(1);
-  const next: Memory = { ...((row?.value as Memory | undefined) ?? {}) };
+  // Only the fields being changed are written, merged inside the database: a caption saved on one
+  // phone can no longer erase a photo saved at the same moment on the other.
+  const next: Memory = {};
   if (b.id === "finale") next.message = String(b.message ?? "").trim().slice(0, 1200);
   else {
     if (typeof b.caption === "string") next.caption = b.caption.trim().slice(0, 300);
@@ -51,7 +54,9 @@ export async function PUT(req: Request) {
       next.photo = b.photo;
     }
   }
-  const set = { value: next, updatedAt: new Date() };
-  await db.insert(worldState).values({ key, ...set }).onConflictDoUpdate({ target: worldState.key, set });
+  await db.insert(worldState).values({ key, value: next, updatedAt: new Date() }).onConflictDoUpdate({
+    target: worldState.key,
+    set: { value: sql`${worldState.value} || ${JSON.stringify(next)}::jsonb`, updatedAt: new Date() },
+  });
   return json({ ok: true });
 }

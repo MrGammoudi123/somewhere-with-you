@@ -16,6 +16,7 @@ export class LightMap {
   private tex: Phaser.Textures.CanvasTexture;
   private pools: Record<Light["c"], HTMLCanvasElement>;
   private last = "";
+  private drawn = { x: NaN, y: NaN, t: -1e9 };
 
   constructor(private scene: Phaser.Scene) {
     this.tex = scene.textures.createCanvas("lightmap", 16, 16)!;
@@ -40,8 +41,11 @@ export class LightMap {
     this.img.setVisible(true);
     const w = Math.ceil(view.width / SCALE) + 3, h = Math.ceil(view.height / SCALE) + 3;
     const key = `${w}x${h}`;
-    if (key !== this.last) { this.last = key; this.tex.setSize(w, h); this.img.setTexture("lightmap").setOrigin(0).setScale(SCALE); }
+    if (key !== this.last) { this.drawn.t = -1e9; this.last = key; this.tex.setSize(w, h); this.img.setTexture("lightmap").setOrigin(0).setScale(SCALE); }
     const x0 = Math.floor(view.x / SCALE) * SCALE - SCALE, y0 = Math.floor(view.y / SCALE) * SCALE - SCALE;
+    // Flame flicker does not need 60 uploads a second: repaint when the view moves, else about 30 times.
+    if (key === this.last && x0 === this.drawn.x && y0 === this.drawn.y && t - this.drawn.t < 32) return;
+    this.drawn = { x: x0, y: y0, t };
     const c = this.tex.context;
     c.imageSmoothingEnabled = false;
     c.globalCompositeOperation = "source-over";

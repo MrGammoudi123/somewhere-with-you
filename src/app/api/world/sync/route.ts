@@ -1,6 +1,6 @@
 import { desc, eq, gt } from "drizzle-orm";
 import { db } from "@/db";
-import { messages, players, presence } from "@/db/schema";
+import { messages, players, presence, worldState } from "@/db/schema";
 import { GALLERY_DOOR, galleryCollides, gallerySpawn, inGallery } from "@/game/gallery";
 import { MAP_H, MAP_W, TILE, zoneAt } from "@/game/map";
 import { blocked, isSeat, nearestFree, roomAt } from "@/game/rooms";
@@ -8,14 +8,15 @@ import { T } from "@/i18n/tn";
 import { other, readWorld, viewFor, type Role } from "@/lib/activities";
 import { countSharedMinute, revision, syncRows } from "@/lib/activities-server";
 import { getMe } from "@/lib/auth";
-import { readBookshopRow, tendBookshop } from "@/lib/bookshop-server";
+import { tendBookshop } from "@/lib/bookshop-server";
 import { viewBookshop } from "@/lib/bookshop";
 import { CINEMA_KEY, readCinema, viewCinema } from "@/lib/cinema";
 import { tendCinema } from "@/lib/cinema-server";
 import { galleryUnlocked, midnightState } from "@/lib/midnight-server";
 import { isStaged, REACTION_KEY, readReaction, viewReaction } from "@/lib/reactions";
 import { tendReactionRow } from "@/lib/reactions-server";
-import { DIRS, EMOTES, PARTNER_TIMEOUT_MS, POSES, ZONE_IDS } from "@/lib/world";
+import { crossSite, refused } from "@/lib/guard";
+import { DIRS, EMOTES, HEARTBEAT_MS, OWNER_KEYS, PARTNER_TIMEOUT_MS, POSES, ZONE_IDS } from "@/lib/world";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +38,9 @@ type Body = {
   rid?: string;
   /** Bookshop revision the client already holds. */
   brev?: number;
+  /** This browser tab, and whether it is asking to be the one that drives the avatar. */
+  tab?: string;
+  claim?: boolean;
 };
 
 const num = (v: unknown, lo: number, hi: number, fb: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fb);
@@ -50,10 +54,28 @@ const zoneOf = (p: { x: number; y: number }) => roomAt(p)?.id ?? zoneAt(Math.flo
  */
 export async function POST(req: Request) {
   const t1 = Date.now(); // with t2, lets the client estimate the server clock
-  const [me, rows] = await Promise.all([getMe(), syncRows()]);
+  if (crossSite(req)) return refused();
+  // Nothing about the world is read for a visitor who is not signed in.
+  const me = await getMe();
   if (!me) return Response.json({ error: T.err.unauthorized }, { status: 401 });
-  const b = (await req.json().catch(() => ({}))) as Body;
+  const b = ((await req.json().catch(() => null)) ?? {}) as Body;
+  const [rows, both] = await Promise.all([
+    syncRows(),
+    db.select({ p: players, at: presence }).from(players).leftJoin(presence, eq(presence.playerId, players.id)),
+  ]);
   const now = new Date();
+
+  // --- one tab per player: a second screen takes over openly, it never fights over the avatar
+  const tab = typeof b.tab === "string" && /^[\w-]{8,40}$/.test(b.tab) ? b.tab : null;
+  if (tab) {
+    const key = OWNER_KEYS[me.role as Role];
+    const owner = (rows.find((r) => r.key === key)?.value as { tab?: string } | undefined)?.tab;
+    if (owner && owner !== tab && !b.claim) return Response.json({ superseded: true });
+    if (owner !== tab) {
+      const set = { value: { tab }, updatedAt: now };
+      await db.insert(worldState).values({ key, ...set }).onConflictDoUpdate({ target: worldState.key, set });
+    }
+  }
   const acted = readReaction(rows.find((r) => r.key === REACTION_KEY)?.value), staged = isStaged(acted, now.getTime());
   // Holding somebody is only believed while the server knows about it.
   const claim = POSES.includes(b.pose as never) ? (b.pose as string) : "none", pose = claim.includes("-") && !staged ? "none" : claim;
@@ -89,15 +111,19 @@ export async function POST(req: Request) {
 
   const since = typeof b.sinceMsg === "number" ? b.sinceMsg : 0;
   const partnerRole = me.role === "host" ? "guest" : "host";
-  const [, partnerRows, msgRows] = await Promise.all([
-    db.insert(presence).values({ playerId: me.id, ...set }).onConflictDoUpdate({ target: presence.playerId, set }),
-    db.select({ p: players, at: presence }).from(players).innerJoin(presence, eq(presence.playerId, players.id)).where(eq(players.role, partnerRole)).limit(1),
+  const mineAt = both.find((r) => r.p.id === me.id)?.at;
+  const changed = !mineAt || "emote" in set || Math.abs(mineAt.x - set.x) > 0.05 || Math.abs(mineAt.y - set.y) > 0.05 ||
+    mineAt.dir !== set.dir || mineAt.moving !== set.moving || mineAt.pose !== set.pose || mineAt.zone !== set.zone ||
+    now.getTime() - mineAt.updatedAt.getTime() >= HEARTBEAT_MS;
+  const [, msgRows] = await Promise.all([
+    changed ? db.insert(presence).values({ playerId: me.id, ...set }).onConflictDoUpdate({ target: presence.playerId, set }) : null,
     since
       ? db.select().from(messages).where(gt(messages.id, since)).orderBy(messages.id).limit(50)
       : db.select().from(messages).orderBy(desc(messages.id)).limit(30).then((r) => r.reverse()),
   ]);
 
-  const mate = partnerRows[0];
+  const found = both.find((r) => r.p.role === partnerRole);
+  const mate = found?.at ? { p: found.p, at: found.at } : null;
   const partnerOut = mate
     ? {
         name: mate.p.name,
@@ -122,7 +148,7 @@ export async function POST(req: Request) {
   const watching = inCinema(place) || (!!partnerOut?.online && inCinema(partnerOut));
   const cinema = await tendCinema(readCinema(rows.find((r) => r.key === CINEMA_KEY)?.value), watching, now.getTime());
   const shopping = inGallery(place) || (!!partnerOut?.online && inGallery(partnerOut));
-  const bookshop = shopping ? await tendBookshop(await readBookshopRow(), true, now.getTime()) : null;
+  const bookshop = shopping ? await tendBookshop(now.getTime()) : null;
   return Response.json({
     t: now.getTime(),
     t1,

@@ -7,5 +7,8 @@ export async function gameRequest(path: string, init?: RequestInit): Promise<Res
       return demoRequest(path, init);
     }
   }
-  return fetch(path, init);
+  // A request that never answers must not leave a button, or the world, waiting for ever.
+  if (init?.signal) return fetch(path, init);
+  const abort = new AbortController(), limit = setTimeout(() => abort.abort(), 12_000);
+  return fetch(path, { ...init, signal: abort.signal }).finally(() => clearTimeout(limit));
 }

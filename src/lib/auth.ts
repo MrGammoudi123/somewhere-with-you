@@ -1,10 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { players, presence, sessions, type Appearance } from "@/db/schema";
 import { SPAWNS, TILE } from "@/game/map";
-import { hashWithSecret, invitationDiagnostics, readInvitationConfig, sessionSecret } from "@/lib/invitation-config";
+import { hashWithSecret, invitationDiagnostics, readInvitationConfig, sessionSecret, weakInvitations } from "@/lib/invitation-config";
 
 export const COOKIE = "swy_session";
 const SESSION_DAYS = 120; // the world stays open throughout 2027
@@ -25,6 +25,8 @@ let seeding: Promise<void> | null = null;
 export function ensureSeeded(): Promise<void> {
   seeding ??= (async () => {
     console.info("[invitations] runtime configuration", invitationDiagnostics());
+    const weak = weakInvitations();
+    if (weak.length) console.warn(`[invitations] short code for: ${weak.join(", ")}. Consider 16+ random characters.`);
     const defs = readInvitationConfig();
     const result = await db.transaction(async (tx) => {
       // Serialize concurrent starts (including first-time seeding) across workers.
@@ -70,30 +72,17 @@ export function ensureSeeded(): Promise<void> {
   return seeding;
 }
 
-// naive in-memory brute-force protection (per IP). Invitation codes are also high-entropy in production.
-const attempts = new Map<string, { n: number; reset: number }>();
-export function tooManyAttempts(ip: string): boolean {
-  const now = Date.now();
-  const a = attempts.get(ip);
-  if (!a || a.reset < now) return false;
-  return a.n >= 8;
-}
-export function recordFailure(ip: string) {
-  const now = Date.now();
-  const a = attempts.get(ip);
-  if (!a || a.reset < now) attempts.set(ip, { n: 1, reset: now + 10 * 60_000 });
-  else a.n++;
-}
-
 export async function createSession(playerId: number) {
   const token = randomBytes(32).toString("hex");
   const expires = new Date(Date.now() + SESSION_DAYS * 86_400_000);
+  await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
   await db.insert(sessions).values({ tokenHash: hashSecret(token), playerId, expiresAt: expires });
   const jar = await cookies();
   jar.set(COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.COOKIE_SECURE === "true",
+    // Secure unless somebody explicitly says otherwise for a local http run.
+    secure: process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE !== "false" : process.env.NODE_ENV === "production",
     path: "/",
     expires,
   });

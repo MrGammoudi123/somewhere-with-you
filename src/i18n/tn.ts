@@ -71,6 +71,7 @@ export const T = {
     here: (n: string) => `${n} is here`,
     waiting: (n: string) => `Waiting for ${n}`,
     reconnecting: "Reconnecting…",
+    restored: "Connection restored.",
     partner: "Partner",
   },
 
@@ -83,7 +84,27 @@ export const T = {
     beginning: "Our story is just beginning.",
     sample: "Preview · example date", clock: "Updates at midnight · Tunisia time",
   },
+  /** Personal words, said once when the other one walks in. */
+  reunion: {
+    waitingForYou: (n: string) => `${n} houni, testanna fik 🤍`,
+    guest: (n: string) => `${n} jét! Marhbé bik fi blasetkom 🤍`,
+    host: (n: string) => `${n} wsol! Marhbé bik fi blasetkom 🤍`,
+  },
+  comfort: {
+    title: "Comfort settings",
+    on: "On",
+    off: "Off",
+    largeText: { name: "Larger text", hint: "Bigger interface text on this device." },
+    calm: { name: "Calm effects", hint: "Less motion and fewer particles." },
+    leftHanded: { name: "Left-handed controls", hint: "Puts the joystick on the right." },
+  },
+  away: {
+    paused: { title: "Still there?", body: "This screen is resting so your world stays free to run. Your progress is saved.", action: "Come back" },
+    elsewhere: { title: "Playing on another screen", body: "You opened the world somewhere else. Only one screen moves you at a time.", action: "Use this screen" },
+  },
   menu: {
+    hide: "Hide interface",
+    show: "Show interface",
     label: "Menu",
     journal: "Shared journal",
     look: "Change my look",
@@ -203,6 +224,10 @@ export const T = {
     date: "1 JANVIER 2027 · TOUNES",
     line: "3am jdid m3a b3adhna.",
     key: "Mefta7 maktabet el 9asr wallé 3andkom",
+    lastMinute: "D9i9a barka… ijéw lel hill 🤍",
+    letterLoading: "Your letter is on its way…",
+    letterRetry: "Your letter is safe, but it could not load yet. Trying again.",
+    retry: "Try again",
     noMessage: "Mazelt ma ktebtech el message. Tnajjem tektbou mn el menu.",
   },
 
@@ -560,7 +585,17 @@ export const T = {
       pier: "Stars",
       cinema: "Cinema",
       midnight: "Midnight",
+      arrival: "Bridge",
+      plaza: "Plaza",
+      hill: "Hill",
     } as Record<string, string>,
+  },
+
+  /** Review panel only; never part of the real world. */
+  review: {
+    time: "Time of day", day: "Day", sunset: "Sunset", night: "Night",
+    midnight: "Midnight", rehearsal: "60s rehearsal", before: "Before (locked)", after: "After midnight",
+    world: "World", partnerOff: "Partner off", partnerOn: "Partner on", drop: "Drop connection 8s", order: "Play a whole order", login: "Login & intro", reset: "Reset demo",
   },
 
   err: {

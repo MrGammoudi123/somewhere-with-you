@@ -1,6 +1,9 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import Creator from "@/components/Creator";
+import Gate from "@/components/Gate";
 import GameView, { type Info } from "@/components/GameView";
+import Intro from "@/components/Intro";
 import { TOGETHER } from "@/components/Reactions";
 import { KINDS, type Kind } from "@/game/choreography";
 import { GALLERY_DOOR, SHOP_DEMO_SPAWN } from "@/game/gallery";
@@ -17,9 +20,23 @@ const points = {
   pier: { x: ROOMS.vista.x + 240, y: 420 },
   cinema: { x: ROOMS["cinema-in"].door.x, y: ROOMS["cinema-in"].door.y + 6 },
   midnight: GALLERY_DOOR,
+  arrival: { x: 29.5 * 16, y: 38 * 16 },
+  plaza: { x: 29.5 * 16, y: 25 * 16 },
+  hill: { x: 29.5 * 16, y: 8 * 16 },
 };
 type Place = keyof typeof points;
-const night = (p: Place) => (p === "midnight" || p === "pier" || p === "gallery" ? "&hour=22" : "");
+const HOURS = { day: 11, sunset: 18.4, night: 22 } as const;
+/** Review switches that stay on while moving between places. */
+const KEPT = ["time", "mid", "partner"] as const;
+function kept(patch: Partial<Record<(typeof KEPT)[number], string>> = {}) {
+  const now = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
+  return KEPT.map((k) => { const v = k in patch ? patch[k] : now.get(k); return v ? `&${k}=${v}` : ""; }).join("");
+}
+const night = (p: Place) => {
+  const time = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("time");
+  const hour = time && time in HOURS ? HOURS[time as keyof typeof HOURS] : p === "midnight" || p === "pier" || p === "gallery" ? 22 : null;
+  return (hour === null ? "" : `&hour=${hour}`) + kept();
+};
 const press = (detail: DemoPress) => window.dispatchEvent(new CustomEvent("swy-demo-partner", { detail }));
 const noChange = () => () => {};
 const readQuery = () => location.search;
@@ -45,7 +62,14 @@ function SideBySide({ place, extra }: { place: Place; extra: string }) {
 function ReviewPanel({ place, role }: { place: Place; role: "host" | "guest" }) {
   const [yes, setYes] = useState(true);
   const [open, setOpen] = useState(false);
-  const d = T.bookshop.demo;
+  const d = T.bookshop.demo, r = T.review;
+  const q = new URLSearchParams(window.location.search);
+  const go = (patch: Parameters<typeof kept>[0], at: Place = place) => {
+    const time = patch && "time" in patch ? patch.time : q.get("time");
+    const hour = time && time in HOURS ? HOURS[time as keyof typeof HOURS] : null;
+    return `?as=${role}&place=${at}${hour === null ? "" : `&hour=${hour}`}${kept(patch)}`;
+  };
+  const link = (label: string, href: string, on = false) => <a key={label} className={`${B} grid place-items-center ${on ? "bg-[#d99a45] font-bold text-[#2a1a0c]" : ""}`} href={href}>{label}</a>;
 
   return (
     <div className="fixed left-2 top-2 z-50 flex flex-col items-start gap-1">
@@ -61,6 +85,22 @@ function ReviewPanel({ place, role }: { place: Place; role: "host" | "guest" }) 
       {open && (
         <aside className="panel max-h-[calc(100dvh-10rem)] max-w-[min(17rem,calc(100vw-16px))] overflow-y-auto px-2.5 py-2 text-xs text-white shadow-lg">
 
+      <p className="font-bold text-[#ffd27a]">{r.time}</p>
+      <div className="mt-1 flex flex-wrap gap-1">{(["day", "sunset", "night"] as const).map((t) => link(r[t], go({ time: t }), q.get("time") === t))}</div>
+      <p className="mt-2 font-bold text-[#ffd27a]">{r.midnight}</p>
+      <div className="mt-1 flex flex-wrap gap-1">
+        {link(r.rehearsal, go({ mid: "rehearsal" }, "arrival"), q.get("mid") === "rehearsal")}
+        {link(r.before, go({ mid: "locked" }, "midnight"), q.get("mid") === "locked")}
+        {link(r.after, go({ mid: "" }, "hill"), !q.get("mid"))}
+      </div>
+      <p className="mt-2 font-bold text-[#ffd27a]">{r.world}</p>
+      <div className="mt-1 flex flex-wrap gap-1">
+        {link(q.get("partner") === "off" ? r.partnerOn : r.partnerOff, go({ partner: q.get("partner") === "off" ? "" : "off" }))}
+        <button className={B} onClick={() => press("drop")}>{r.drop}</button>
+        {place === "gallery" && <button className={`${B} bg-[#a83f68]`} onClick={() => press("order")}>{r.order}</button>}
+        {link(r.login, "?screen=login")}
+        {link(r.reset, "?")}
+      </div>
       <p className="mt-2 font-bold text-[#ffd27a]">{d.playAs}</p>
       <div className="mt-1 flex flex-wrap gap-1">
         <a className={`${B} grid place-items-center ${role === "guest" ? "bg-[#e0668f] font-bold" : ""}`} href={`?as=guest&place=${place}${night(place)}`}>{d.eyaBtn}</a>
@@ -119,6 +159,8 @@ export default function RehearsalPreview() {
   const normalized = raw === "bookshop" ? "gallery" : raw;
   const place: Place = normalized && normalized in points ? (normalized as Place) : "gallery";
   const react = KINDS.find((k): k is Kind => k === q.get("react"));
+  const [stage, setStage] = useState<"gate" | "intro" | "creator" | "game" | "edit" | null>(null);
+  const [look, setLook] = useState(0);
 
   useEffect(() => {
     if (!react) return;
@@ -143,9 +185,14 @@ export default function RehearsalPreview() {
     relationship: { startDate: "2025-01-15", serverNow: sampleNow, sample: true },
   };
 
+  const step = stage ?? (q.get("screen") === "login" ? "gate" : q.get("screen") === "intro" ? "intro" : q.get("screen") === "creator" ? "creator" : "game");
+  if (step === "gate") return <Gate onEnter={() => setStage("intro")} />;
+  if (step === "intro") return <Intro name={DEMO[role].name} onDone={() => setStage("creator")} />;
+  if (step === "creator" || step === "edit") return <Creator initialName={DEMO[role].name} initial={DEMO[role].appearance} onCancel={step === "edit" ? () => setStage("game") : undefined} onDone={() => { setLook((n) => n + 1); setStage("game"); }} />;
+
   return (
     <>
-      <GameView info={info} onLogout={() => location.reload()} onEditLook={() => {}} />
+      <GameView key={look} info={info} onLogout={() => setStage("gate")} onEditLook={() => setStage("edit")} />
       {!q.has("frame") && <ReviewPanel place={place} role={role} />}
     </>
   );

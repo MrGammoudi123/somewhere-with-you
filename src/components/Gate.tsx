@@ -1,4 +1,5 @@
 "use client";
+import { gameRequest } from "@/lib/game-request";
 import { useState } from "react";
 import { T } from "@/i18n/tn";
 import Backdrop from "./Backdrop";
@@ -14,7 +15,7 @@ export default function Gate({ onEnter, notice = "" }: { onEnter: () => void; no
     setBusy(true);
     setErr("");
     try {
-      const r = await fetch("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
+      const r = await gameRequest("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }) });
       if (r.ok) return onEnter();
       const d = (await r.json().catch(() => ({}))) as { error?: string };
       setErr(d.error ?? T.err.generic);

@@ -141,7 +141,7 @@ describe("requests", () => {
   });
   it("sync quickly enough to notice a stop, without spending more when nothing happens", () => {
     const calm = { moving: false, partnerOnline: true, hidden: false, quietMs: 60_000 };
-    expect(syncDelay({ ...calm, reacting: true })).toBe(REACT_SYNC_MS); expect(syncDelay(calm)).toBe(900); expect(syncDelay({ ...calm, reacting: true, hidden: true })).toBe(3000);
+    expect(syncDelay({ ...calm, reacting: true })).toBe(REACT_SYNC_MS); expect(syncDelay(calm)).toBe(3000); expect(syncDelay({ ...calm, reacting: true, hidden: true })).toBe(3000);
   });
 });
 

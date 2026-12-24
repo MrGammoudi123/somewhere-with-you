@@ -5,14 +5,14 @@ import { presence } from "@/db/schema";
 import App from "@/components/App";
 import type { Info } from "@/components/GameView";
 import { T } from "@/i18n/tn";
-import { ensureSeeded, getMe, getPartner, publicPlayer } from "@/lib/auth";
+import { getMe, getPartner, publicPlayer } from "@/lib/auth";
 import { relationshipInfo } from "@/lib/relationship-server";
 
 export const dynamic = "force-dynamic";
 
 async function load(): Promise<{ initial: Info | null; notice?: string }> {
   try {
-    await ensureSeeded();
+    // Signed-out visitors cause no database work at all; invitations reconcile at sign-in.
     const me = await getMe();
     if (!me) return { initial: null };
     const partner = await getPartner(me);

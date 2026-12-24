@@ -75,7 +75,7 @@ try {
   await db.query("insert into presence(player_id,x,y,dir) values(17,472,150,'up'),(29,488,150,'up')");
   await db.query("insert into world_state(key,value) values('existing-progress','{\"tree\":3}')");
   await db.query("insert into journal_entries(author_id,title,body) values(29,'Prior memory','Kept intact')");
-  const before=(await db.query("select * from world_state where key not like 'm0072:%' order by key")).rows;
+  const before=(await db.query("select * from world_state where key not like 'm0072:%' and key not like 'm008:%' order by key")).rows;
   await launch(true);
   assert.equal((await fetch(base+"/api/world/midnight")).status,401);
   browser=await chromium.launch({headless:true, executablePath:process.env.SWY_CHROMIUM_PATH||undefined,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
@@ -115,7 +115,7 @@ try {
   await hp.getByRole("button",{name:T.midnight.back}).click();
   await hp.getByRole("button",{name:T.library.enter}).waitFor();
   await hp.keyboard.press("e");await waitFor(async()=> (await pos(h)).x>=1024,"host entered via E");
-  await hp.getByText(T.library.title,{exact:true}).waitFor();
+  await hp.getByText(T.bookshop.title,{exact:true}).filter({visible:true}).first().waitFor(); // M007.5 replaced the room banner with the shop HUD
   assert.equal((await state(h)).eventAt,at);
   assert.deepEqual((await state(h)).lit,{host:false,guest:false});
   pass("server midnight unlocks solo Host with neither lantern completed, via keyboard E");
@@ -125,7 +125,7 @@ try {
   const close=late.getByRole("button",{name:T.midnight.back});await close.click();
   await late.getByRole("button",{name:T.library.enter}).tap();
   await waitFor(async()=> (await pos(g)).x>=1024,"late guest entered via touch");
-  await late.getByText(T.library.title,{exact:true}).waitFor();
+  await late.getByText(T.bookshop.title,{exact:true}).filter({visible:true}).first().waitFor();
   const sync=await hp.waitForResponse(r=>r.url().endsWith("/api/world/sync")&&r.ok());
   assert.equal((await sync.json()).partner.zone,"gallery");
   pass("late Guest enters together with Host using touch button; partner synced in room");
@@ -135,7 +135,7 @@ try {
   assert((await pos(h)).x>=1024);
   await late.getByRole("button",{name:T.library.enter}).tap();
   await waitFor(async()=> (await pos(g)).x>=1024,"guest re-enters");
-  await late.reload();await late.getByText(T.library.title,{exact:true}).waitFor();
+  await late.reload();await late.getByText(T.bookshop.title,{exact:true}).filter({visible:true}).first().waitFor();
   assert((await pos(g)).x>=1024);assert.equal((await state(g)).eventAt,at);
   await g.setOffline(true);await sleep(1600);await g.setOffline(false);
   await waitFor(async()=> (await state(g)).eventAt===at,"gallery reconnect");
@@ -143,7 +143,7 @@ try {
   pass("entry and exit are independent; refresh and reconnect restore room and original target");
 
   // Walk left of central chess table, then up to all three frames with real movement.
-  await moveTo(hp,h,"x",1080);await moveTo(hp,h,"y",76);
+  await moveTo(hp,h,"x",1104);await moveTo(hp,h,"y",76); // M007.5 frame position
   await hp.getByRole("button",{name:T.library.open(T.library.frames.library)}).waitFor();
   await hp.keyboard.press("e");
   await hp.getByRole("dialog",{name:T.library.frames.library}).waitFor();
@@ -167,21 +167,18 @@ try {
   await hp.getByRole("dialog",{name:T.library.frames.months}).waitFor();
   await hp.getByText(T.library.empty.months).waitFor();await hp.getByRole("button",{name:T.library.close}).click();
   pass("all three cards open and close; opening a card is local; emulated touch joystick moves Guest independently");
-  // Replay is local and must not move the partner.
-  await hp.getByRole("button",{name:T.midnight.replay}).click();
-  await hp.getByRole("dialog",{name:T.midnight.dialog}).waitFor();
-  assert.equal(await late.getByRole("dialog").count(),0);
-  await moveTo(late,g,"x",1080);await moveTo(late,g,"y",76);
+  // Since M007.5 the finale chip stays out of the shop; replay is covered by the midnight suites.
+  assert.equal(await hp.getByRole("button",{name:T.midnight.replay}).count(),0);
+  await moveTo(late,g,"x",1104);await moveTo(late,g,"y",76);
   await late.getByRole("button",{name:T.library.open(T.library.frames.library)}).tap();
   await late.getByRole("dialog",{name:T.library.frames.library}).waitFor();
   await late.getByRole("button",{name:T.library.close}).tap();
   assert((await pos(g)).x>=1024);
-  await hp.getByRole("button",{name:T.midnight.back}).click();
   // Both stand near the gallery wall for evidence.
   await moveTo(hp,h,"x",1160);await moveTo(late,g,"x",1114);
   assert((await late.getByLabel(T.library.controls).boundingBox()).width<=390);
   if(process.env.SWY_SCREENSHOT_DIR){await hp.screenshot({path:process.env.SWY_SCREENSHOT_DIR+"/gallery.png"});await late.screenshot({path:process.env.SWY_SCREENSHOT_DIR+"/gallery-mobile.png"});}
-  assert.deepEqual((await db.query("select * from world_state where key not like 'm0072:%' order by key")).rows,before);
+  assert.deepEqual((await db.query("select * from world_state where key not like 'm0072:%' and key not like 'm008:%' order by key")).rows,before);
   assert.equal((await db.query("select count(*)::int as n from journal_entries")).rows[0].n,2);
   pass("local finale replay does not interrupt Guest card or movement; mobile controls fit; journal and world_state retained");
   await browser.close();browser=undefined;await shutdown();
