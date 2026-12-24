@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { players, presence, type Appearance } from "@/db/schema";
 import { T } from "@/i18n/tn";
 import { getMe, getPartner, publicPlayer } from "@/lib/auth";
+import { relationshipInfo } from "@/lib/relationship-server";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +13,7 @@ export async function GET() {
   const partner = await getPartner(me);
   const [pos] = await db.select().from(presence).where(eq(presence.playerId, me.id)).limit(1);
   return Response.json({
+    relationship: relationshipInfo(),
     me: publicPlayer(me),
     partner: partner ? { name: partner.name, appearance: partner.appearance, role: partner.role } : null,
     position: pos ? { x: pos.x, y: pos.y, dir: pos.dir } : null,

@@ -6,6 +6,7 @@ import App from "@/components/App";
 import type { Info } from "@/components/GameView";
 import { T } from "@/i18n/tn";
 import { ensureSeeded, getMe, getPartner, publicPlayer } from "@/lib/auth";
+import { relationshipInfo } from "@/lib/relationship-server";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,7 @@ async function load(): Promise<{ initial: Info | null; notice?: string }> {
     const [pos] = await db.select().from(presence).where(eq(presence.playerId, me.id)).limit(1);
     return {
       initial: {
+        relationship: relationshipInfo(),
         me: publicPlayer(me) as Info["me"],
         partner: partner ? { name: partner.name, appearance: partner.appearance, role: partner.role } : null,
         position: pos ? { x: pos.x, y: pos.y, dir: pos.dir as "up" | "down" | "left" | "right" } : null,

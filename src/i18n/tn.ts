@@ -74,6 +74,15 @@ export const T = {
     partner: "Partner",
   },
 
+  relationship: {
+    title: "Our time", label: "Relationship duration",
+    since: (date: string) => `Together since ${date}`,
+    years: "Years", months: "Months", days: "Days",
+    total: (days: string) => `${days} days together`,
+    message: "Kol nhar m3ak, 7keya jdida. ❤️",
+    beginning: "Our story is just beginning.",
+    sample: "Preview · example date", clock: "Updates at midnight · Tunisia time",
+  },
   menu: {
     label: "Menu",
     journal: "Shared journal",
