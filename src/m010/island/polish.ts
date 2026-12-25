@@ -9,7 +9,7 @@ import { hash2, MAP_H, MAP_W, TILE } from "@/game/map";
 import { canvas, dither, R } from "@/game/pixels";
 import { islandMap, ROOMS, roomAt } from "@/game/rooms";
 import { getPrefs } from "@/lib/prefs";
-import { readLite } from "../bedroom/Bedroom";
+import { readLite } from "./lite";
 
 /** Phaser's blend mode numbers, as literals so this module never imports the engine at runtime. */
 const ADD = 1, MULTIPLY = 2;

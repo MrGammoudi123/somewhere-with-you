@@ -1,7 +1,8 @@
 /** How a bedroom screen talks to the world: the real server, or a synthetic one for previews. */
-import type { Look } from "./scene";
+import type { Appearance } from "@/db/schema";
 import { apply, emptyBedroom, KINDS, tick, type ActKind, type BedroomState, type Command, type Refusal, type Role } from "./state";
 
+export type Look = { name: string; appearance: Appearance };
 export type Reply = { role: Role; state: Omit<BedroomState, "ops">; now: number; error?: Refusal; people?: Record<Role, Look> };
 export type Snapshot = Reply & { people: Record<Role, Look>; offline: boolean };
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -11,6 +12,8 @@ export interface BedroomLink {
   /** Called with every fresh state. Joins the room. Returns how to leave again. */
   open(listener: (s: Snapshot) => void): () => void;
   send(press: Press): Promise<Refusal | undefined>;
+  /** One light read, without joining and without writing anything. */
+  peek(): Promise<Snapshot | null>;
   /** Server clock minus this device's clock. */
   offset(): number;
 }
@@ -26,12 +29,29 @@ export class ServerLink implements BedroomLink {
   private seq = 0;
   private applied = 0;
 
+  /** `active`: false while the game itself has gone quiet (idle, hidden, offline), so the bedroom does too. */
+  constructor(private request: (path: string, init?: RequestInit) => Promise<Response> = (p, i) => fetch(p, i), private active: () => boolean = () => true) {}
+
   offset() { return this.skew; }
+
+  async peek(): Promise<Snapshot | null> {
+    const t0 = Date.now();
+    try {
+      const res = await this.request("/api/m010/bedroom", { cache: "no-store" });
+      if (!res.ok) return null;
+      const reply = (await res.json()) as Reply;
+      this.skew = reply.now - (t0 + Date.now()) / 2;
+      if (reply.people) this.people = reply.people;
+      return this.people ? { ...reply, people: this.people, offline: false } : null;
+    } catch {
+      return null;
+    }
+  }
 
   private async post(press: Press, keepalive = false): Promise<Refusal | undefined> {
     const seq = ++this.seq, t0 = Date.now();
     const body = JSON.stringify({ ...press, op: opId() });
-    const call = () => fetch("/api/m010/bedroom", { method: "POST", headers: { "content-type": "application/json" }, body, cache: "no-store", keepalive });
+    const call = () => this.request("/api/m010/bedroom", { method: "POST", headers: { "content-type": "application/json" }, body, cache: "no-store", keepalive });
     let res: Response;
     try {
       // The same command id on the retry: the server applies it once.
@@ -62,7 +82,7 @@ export class ServerLink implements BedroomLink {
     // Quick while something can happen between them; slow when alone or when both are asleep.
     const lively = !!s && (!!s.ask || !!s.act || (s.p[other].place !== "out" && !(s.p.host.asleep && s.p.guest.asleep)));
     this.timer = setTimeout(async () => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === "visible" && this.active()) {
         const err = await this.post({ type: "ping" });
         // (not after Leave: a late ping must never walk somebody back in)
         if (err === "not-here" && this.listener) await this.post({ type: "join" });
@@ -101,18 +121,28 @@ export const DEMO_PEOPLE: Record<Role, Look> = {
 /** One in-page world running the very same rules as the server. Nothing leaves the browser. */
 export class DemoBedroom {
   state = emptyBedroom();
+  people: Record<Role, Look> = DEMO_PEOPLE;
   private listeners = new Map<Role, (s: Snapshot) => void>();
   private timer: ReturnType<typeof setInterval> | undefined;
   private bot: Role | null = null;
   private botAt = 0;
+  /** Preview only: a role whose connection is cut until this time. */
+  private cut: Partial<Record<Role, number>> = {};
 
-  private emit() {
+  drop(role: Role, ms: number) { this.cut[role] = Date.now() + ms; }
+  private isCut(role: Role) { return Date.now() < (this.cut[role] ?? 0); }
+  private view(role: Role): Snapshot {
     const { ops: _ops, ...state } = this.state;
     void _ops;
-    for (const [role, l] of this.listeners) l({ role, state, now: Date.now(), people: DEMO_PEOPLE, offline: false });
+    return { role, state, now: Date.now(), people: this.people, offline: false };
+  }
+
+  private emit() {
+    for (const [role, l] of this.listeners) if (!this.isCut(role)) l(this.view(role));
   }
 
   run(role: Role, press: Press): Refusal | undefined {
+    if (this.isCut(role)) return undefined;
     const out = apply(this.state, role, { ...press, op: opId() } as Command, Date.now());
     this.state = out.state;
     if (out.changed) this.emit();
@@ -124,7 +154,11 @@ export class DemoBedroom {
     const out = tick(this.state, now);
     this.state = out.state;
     if (out.changed) this.emit();
-    for (const role of this.listeners.keys()) this.run(role, { type: "ping" });
+    for (const [role, l] of this.listeners) {
+      if (this.isCut(role)) { l({ ...this.view(role), offline: true }); continue; }
+      // Like the real link: after being released, walk back in beside the bed.
+      if (this.run(role, { type: "ping" }) === "not-here") this.run(role, { type: "join" });
+    }
     const bot = this.bot;
     if (!bot || this.listeners.has(bot)) return;
     if (this.state.p[bot].place === "out") this.run(bot, { type: "join" });
@@ -150,6 +184,12 @@ export class DemoBedroom {
     return {
       offset: () => 0,
       send: async (press) => this.run(role, press),
+      peek: async () => {
+        if (this.isCut(role)) return null;
+        const out = tick(this.state, Date.now());
+        this.state = out.state;
+        return this.view(role);
+      },
       open: (listener) => {
         this.listeners.set(role, listener);
         this.bot = withBot ? (role === "host" ? "guest" : "host") : null;

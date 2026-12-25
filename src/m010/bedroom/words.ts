@@ -12,7 +12,7 @@ export const LABEL: Record<ActKind, string> = {
 
 export const REFUSED: Record<Refusal, string> = {
   "not-here": "Reconnecting to the bedroom…",
-  alone: "Your partner is not in the bedroom right now.",
+  alone: "Your partner is not by the bed right now.",
   busy: "One thing at a time. Stop the current one first.",
   gone: "That is no longer there.",
   "no-tray": "Make coffee or breakfast first.",
