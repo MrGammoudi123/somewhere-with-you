@@ -4,7 +4,7 @@ import { createDecipheriv } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 
 if (process.env.VERCEL_ENV === "production") {
-  const raw = process.env.SWY_RELEASE_KEY_009;
+  const raw = process.env.SWY_RELEASE_KEY_0091;
   if (!raw) throw new Error("Required release key missing");
   const key = Buffer.from(raw, "base64");
   if (key.length !== 32) throw new Error("Invalid release key");
@@ -13,7 +13,7 @@ if (process.env.VERCEL_ENV === "production") {
   const dec = createDecipheriv("aes-256-gcm",key,Buffer.from(envelope.iv,"base64"));
   dec.setAuthTag(Buffer.from(envelope.tag,"base64"));
   const files = JSON.parse(gunzipSync(Buffer.concat([dec.update(Buffer.from(envelope.data,"base64")),dec.final()])).toString("utf8"));
-  if (!Array.isArray(files) || files.length !== 39) throw new Error("Invalid release manifest");
+  if (!Array.isArray(files) || files.length !== 46) throw new Error("Invalid release manifest");
   const root = process.cwd();
   const allowed = /^(?:src\/|confidential\/|tests\/|scripts\/|docs\/|next\.config\.ts$|CHANGELOG\.md$|\.gitignore$|\.vercelignore$)/;
   const seen = new Set();
