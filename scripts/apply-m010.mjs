@@ -6,6 +6,7 @@
  * original and then `attachM010`. No existing logic is edited. Safe to run twice.
  * If the expected export is not found, the build stops instead of shipping half a feature.
  */
+import "./apply-m011.mjs"; // M011 hooks; runs first, also after the authenticated restore
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const FILE = process.env.SWY_M010_TARGET ?? "src/game/createGame.ts";

@@ -26,6 +26,8 @@ import {
 import { Dock, KeyHint } from "./Activities";
 import Icon, { type IconName } from "./Icon";
 import Modal from "./Modal";
+import { useArrived, useTender } from "@/m011/hooks";
+import { M011 } from "@/m011/words";
 
 const ITEM_ICON: Record<ItemDef["icon"], IconName> = {
   book: "book",
@@ -356,7 +358,8 @@ export function RegisterDock({ view, net, say, touch }: Omit<ShopActionProps, "r
   const paying = view.customers
     .filter((c) => c.phase === "at_register")
     .sort((a, b) => a.slot - b.slot || a.phaseAt - b.phaseAt)[0];
-  const [given, setGiven] = useState(0);
+  const [given, setGiven] = useTender(paying?.id);
+  const arrived = useArrived(net, paying);
   const [hint, setHint] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -373,12 +376,13 @@ export function RegisterDock({ view, net, say, touch }: Omit<ShopActionProps, "r
   const isExact = given === expected;
 
   const submit = async () => {
-    if (busy) return;
+    if (busy || !arrived) return;
     setBusy(true);
     await sendShop(net, say, { type: "checkout", customerId: paying.id, given }, (ev, amount) => {
       const gained = formatDT(amount ?? paying.total);
       setGiven(0);
-      if (ev === "exact") say(T.bookshop.exactToast(gained));
+      if (ev === "duplicate") say(M011.alreadySold);
+      else if (ev === "exact") say(T.bookshop.exactToast(gained));
       else say(T.bookshop.closeToast(gained));
     });
     setBusy(false);
@@ -471,11 +475,11 @@ export function RegisterDock({ view, net, say, touch }: Omit<ShopActionProps, "r
       <button
         className="btn btn-primary mt-2 w-full !min-h-10 text-lg"
         data-primary=""
-        disabled={busy}
+        disabled={busy || !arrived}
         onClick={() => void submit()}
       >
         <Icon name="bell" size={16} />
-        {T.bookshop.ringBell}
+        {arrived ? T.bookshop.ringBell : M011.walking(def?.name ?? "")}
         <KeyHint touch={touch} />
       </button>
     </section>

@@ -8,6 +8,7 @@ import type { ReactionCommand, ReactionView } from "@/lib/reactions";
 import type { Dir, GameBridge, PartnerState } from "./bridge";
 import { inGallery } from "./gallery";
 import type { Sent } from "./reaction-link";
+import { ageEventIn, eventAlarm } from "@/m011/event";
 
 export type ChatMsg = { id: number; mine: boolean; text: string; at: number };
 
@@ -84,6 +85,9 @@ export class NetClient {
   private inflight: AbortController | null = null;
   private sentAt = 0;
   private eventIn: number | null = null;
+  private eventSeenAt = 0;
+  /** The clock that draws shared things, for screens that must agree with it. */
+  serverNow = () => this.bridge.now();
 
   constructor(private bridge: GameBridge, private h: NetHandlers) {}
 
@@ -167,7 +171,7 @@ export class NetClient {
         // Just walked in and the position is not stored yet: publish it and try once more.
         if (d.code === "far" && attempt === 0) { this.wake(); await pause(450); continue; }
         this.wake();
-        return { ok: r.ok, code: d.code, event: d.event, amount: d.bookshop?.lastEvent?.amount, error: r.ok ? undefined : d.error ?? T.err.generic };
+        return { ok: r.ok, code: d.code, event: d.event, amount: d.event === "duplicate" ? undefined : d.bookshop?.lastEvent?.amount, error: r.ok ? undefined : d.error ?? T.err.generic };
       } catch {
         if (attempt === 0) { await pause(600); continue; }
         return { ok: false, error: T.err.offline };
@@ -239,10 +243,13 @@ export class NetClient {
     while (this.running) {
       const now = performance.now();
       const watching = this.bridge.local.zone === "cinema-in" && !!this.bridge.cinema.view?.show;
-      const msToMidnight = this.eventIn;
+      const msToMidnight = ageEventIn(this.eventIn, this.eventSeenAt, now);
       const why = suspendReason({ hiddenMs: this.hiddenAt === null ? 0 : now - this.hiddenAt, untouchedMs: now - this.touched, watching, msToMidnight });
       if (why) {
+        // An untouched screen still wakes for midnight. Hidden and replaced tabs stay asleep.
+        const cancel = why === "idle" ? eventAlarm(msToMidnight, () => this.resume?.()) : undefined;
         await this.sleepUntilWanted(why === "idle" ? "paused" : "online");
+        cancel?.();
         continue;
       }
       let delay = 250;
@@ -319,6 +326,7 @@ export class NetClient {
     if (d.reaction && b.reaction.apply(d.reaction)) this.lastActivity = performance.now();
     b.onMidnight(d.midnight);
     this.eventIn = d.midnight.eventAt === null ? null : d.midnight.eventAt - d.midnight.serverNow;
+    this.eventSeenAt = received;
     if (d.world) b.setWorld(d.world, d.rev);
     else b.worldRev = d.rev;
     // A stale response from the previous room must not yank a player back after a transition.

@@ -6,7 +6,11 @@ import { T } from "@/i18n/tn";
 import { countdownText, estimatedNow, remainingSeconds, revealPhase, skyReached, type MidnightState, type Role } from "@/lib/midnight";
 import Fireworks from "./Fireworks";
 import Icon from "./Icon";
-import { loadMemories } from "./Memories";
+import { laggingSample } from "@/m011/event";
+import { useLateInvite, useMidnightConfirm, useSlowConfirm } from "@/m011/hooks";
+import { loadLetter } from "@/m011/letter";
+import { LateInvite } from "@/m011/ui";
+import { M011 } from "@/m011/words";
 
 type Sample = MidnightState & { receivedAt: number };
 
@@ -26,19 +30,20 @@ export default function Midnight({ role, names, zone, bridge, source, quiet, hid
   const [attempt, setAttempt] = useState(0);
   const [open, setOpen] = useState<boolean | null>(null);
   const last = useRef(0);
+  const held = useRef<Sample | null>(null);
+  const sealed = useRef(false);
+  const isSealed = useCallback(() => sealed.current, []);
   const accept = useCallback((s: MidnightState) => {
     if (s.serverNow < last.current) return; // ignore an older overlapping response
     last.current = s.serverNow;
     const receivedAt = performance.now();
+    // A long-delayed answer may still carry news about lanterns, but must not rewind the clock.
+    if (laggingSample(held.current, s, receivedAt)) { setSample((p) => p && { ...p, lit: s.lit }); return; }
+    held.current = { ...s, receivedAt };
     setSample({ ...s, receivedAt });
     setMono(receivedAt);
   }, []);
-  const poll = useCallback(async () => {
-    try {
-      const r = await gameRequest("/api/world/midnight", { cache: "no-store" });
-      if (r.ok) accept((await r.json()) as MidnightState);
-    } catch { /* countdown remains anchored; wait for server confirmation */ }
-  }, [accept]);
+  const { check: poll, urge, retry } = useMidnightConfirm(accept, isSealed);
   useEffect(() => {
     source.current = accept;
     void poll();
@@ -58,6 +63,9 @@ export default function Midnight({ role, names, zone, bridge, source, quiet, hid
   const left = at === null ? Infinity : at - now;
   const nightfall = left <= 60_000;
   const celebration = (reached && elapsed >= 1500) || (replayAt !== null && playback >= 1500);
+  useEffect(() => { sealed.current = confirmed; }, [confirmed]);
+  const slow = useSlowConfirm(!confirmed && left <= 0);
+  const [invite, dismissInvite] = useLateInvite(eventKey, showing, confirmed && zone !== "hill" && !quiet && !hide);
 
   const lively = showing || (left < 90_000 && !confirmed);
   useEffect(() => {
@@ -67,10 +75,9 @@ export default function Midnight({ role, names, zone, bridge, source, quiet, hid
   // Around zero, ask directly and often; at every other moment the sync sample is enough.
   const urgent = !confirmed && left < 2500;
   useEffect(() => {
-    if (!urgent) return;
-    const t = setInterval(() => void poll(), 500);
-    return () => clearInterval(t);
-  }, [urgent, poll]);
+    urge(urgent);
+    return () => urge(false);
+  }, [urgent, urge]);
   useEffect(() => {
     const b = bridge.current;
     if (!b || !sample) return;
@@ -83,13 +90,13 @@ export default function Midnight({ role, names, zone, bridge, source, quiet, hid
   useEffect(() => {
     if (!showing || message !== null) return;
     let live = true, retry: ReturnType<typeof setTimeout> | undefined;
-    void loadMemories().then((m) => {
+    void loadLetter().then((m) => {
       if (!live) return;
       if (m) { setMessage(m.message); setLetterFailed(false); }
       else { setLetterFailed(true); retry = setTimeout(() => setAttempt((n) => n + 1), Math.min(15_000, 2000 * (attempt + 1))); }
     });
     return () => { live = false; clearTimeout(retry); };
-  }, [showing, message, attempt]);
+  }, [showing, message, attempt, confirmed]);
 
   // One soft word in the last minute for whoever is not on the hill yet.
   const lastMinute = at !== null && !reached && left > 0 && left <= 60_000 && zone !== "hill";
@@ -136,7 +143,7 @@ export default function Midnight({ role, names, zone, bridge, source, quiet, hid
     <>
       {!showing && !hide && (
         <aside className="midnight-hud pointer-events-none absolute left-1/2 top-[max(3.6rem,calc(env(safe-area-inset-top)+3.4rem))] z-10 -translate-x-1/2 text-center text-sm sm:top-2.5">
-          {confirmed ? (
+          {invite ? <LateInvite onWatch={() => { dismissInvite(); replay(); }} onLater={dismissInvite} /> : confirmed ? (
             <div className="chip pointer-events-auto flex items-center gap-2 px-2 py-1"><Icon name="star" /><span className="pixel-font text-base text-[#ffe0a0]">{T.midnight.done}</span><button className="btn btn-sm btn-gold" onClick={replay}>{T.midnight.replay}</button></div>
           ) : (
             <div className={`${expanded ? "panel panel-gold w-[min(88vw,19rem)] px-3 py-2" : "chip mx-auto w-fit px-3 py-1"} pointer-events-auto`}>
@@ -152,6 +159,7 @@ export default function Midnight({ role, names, zone, bridge, source, quiet, hid
               ) : (
                 <>
                   <p className="text-xs leading-snug text-[#ffeedd]">{seconds === 0 ? T.midnight.confirm : zone === "hill" ? T.midnight.hill : zone === "arrival" ? T.midnight.arrival : T.midnight.follow}</p>
+                  {seconds === 0 && <div role="status">{slow && <p className="mt-1 text-xs text-[#ffe0a0]">{M011.confirming}</p>}<button className="btn btn-sm mt-1 !min-h-10" onClick={retry}>{M011.retry}</button></div>}
                   <p className="mt-1 flex items-center justify-center gap-3 text-xs" aria-label={T.midnight.lanterns}>
                     {(["host", "guest"] as const).map((r) => <span key={r} className="flex items-center gap-1"><Icon name={lit[r] ? "lantern" : "lanternOff"} size={14} />{names[r]} · {lit[r] ? T.midnight.lit : T.midnight.unlit}</span>)}
                   </p>

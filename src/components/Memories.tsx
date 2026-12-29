@@ -1,6 +1,9 @@
 "use client";
 import { gameRequest } from "@/lib/game-request";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { useDraft, useLoaded } from "@/m011/hooks";
+import { MemoryStatus } from "@/m011/ui";
+import { M011 } from "@/m011/words";
 import { GALLERY_FRAMES, type FrameId } from "@/game/gallery";
 import { T } from "@/i18n/tn";
 import Modal from "./Modal";
@@ -59,21 +62,22 @@ function Picture({ id, photo }: { id: FrameId; photo: string | null }) {
 }
 
 function Editor({ id, value, onSaved }: { id: FrameId; value: Frame; onSaved: () => void }) {
-  const [caption, setCaption] = useState(value.caption);
+  // Only a caption somebody actually typed is sent, so saving a photo cannot undo the other's words.
+  const draft = useDraft(value.caption), caption = draft.text;
   const [photo, setPhoto] = useState<string | null | undefined>(undefined);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const shown = photo === undefined ? value.photo : photo;
   async function save() {
     setBusy(true);
-    const e = await put({ id, caption, ...(photo === undefined ? {} : { photo }) });
+    const e = await put({ id, ...(draft.dirty ? { caption } : {}), ...(photo === undefined ? {} : { photo }) });
     setBusy(false);
     setMsg(e ?? T.library.saved);
-    if (!e) { setPhoto(undefined); onSaved(); }
+    if (!e) { setPhoto(undefined); draft.sent(caption); onSaved(); }
   }
   return (
     <div className="mt-3 space-y-2 text-left">
-      <textarea className="input min-h-16" aria-label={T.library.edit} placeholder={T.library.captionPh} maxLength={300} value={caption} onChange={(e) => setCaption(e.target.value)} />
+      <textarea className="input min-h-16" aria-label={T.library.edit} placeholder={T.library.captionPh} maxLength={300} value={caption} onChange={(e) => draft.type(e.target.value)} />
       <div className="flex flex-wrap">
         <label className="btn btn-sm">{T.library.photo}<input type="file" accept="image/*" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; const s = await shrink(f); if (s) { setPhoto(s); setMsg(""); } else setMsg(T.library.tooBig); }} /></label>
         {shown && <button className="btn btn-sm" onClick={() => setPhoto(null)}>{T.library.rmPhoto}</button>}
@@ -87,15 +91,15 @@ function Editor({ id, value, onSaved }: { id: FrameId; value: Frame; onSaved: ()
 }
 
 export function FrameCard({ id, onClose }: { id: FrameId; onClose: () => void }) {
-  const [m, setM] = useState<Memories | null>(null);
+  const { data: m, failed, reload: load } = useLoaded(loadMemories);
   const [edit, setEdit] = useState(false);
-  const load = useCallback(() => loadMemories().then(setM), []);
-  useEffect(() => { void loadMemories().then(setM); }, []);
   const f = m?.frames[id] ?? { caption: "", photo: null };
   return (
     <Modal title={T.library.frames[id]} onClose={onClose} closeLabel={T.library.close}>
+      {!m ? <MemoryStatus failed={failed} onRetry={() => void load()} /> : (<>
       <Picture id={id} photo={f.photo} />
       <p className={`mt-4 whitespace-pre-wrap break-words text-center ${f.caption ? "text-base" : "text-sm text-[#ffeedd]/80"}`}>{f.caption || T.library.empty[id]}</p>
+      </>)}
       {m && !edit && <button className="mt-3 min-h-10 w-full text-sm text-[#ffd9e6] underline" onClick={() => setEdit(true)}>{T.library.edit}</button>}
       {m && edit && <Editor id={id} value={f} onSaved={() => void load()} />}
     </Modal>
@@ -108,11 +112,13 @@ export function Surprise({ mate, onClose }: { mate: string; onClose: () => void 
   const [text, setText] = useState("");
   const [msg, setMsg] = useState("");
   const [open, setOpen] = useState<FrameId | null>(null);
-  const load = () => loadMemories().then(setM);
-  useEffect(() => { void loadMemories().then((d) => { setM(d); if (d) setText(d.message); else setMsg(T.err.generic); }); }, []);
+  const [tries, setTries] = useState(0);
+  const load = () => loadMemories().then((d) => { if (d) setM(d); });
+  useEffect(() => { void loadMemories().then((d) => { setM(d); if (d) { setText(d.message); setMsg(""); } else setMsg(T.err.generic); }); }, [tries]);
   return (
     <Modal title={T.surprise.title} icon="gift" onClose={onClose} wide>
       <p className="text-sm text-[#ffe0a0]">{T.surprise.note(mate)}</p>
+      {!m && msg && <button className="btn btn-sm mt-2 !min-h-10" onClick={() => { setMsg(""); setTries((n) => n + 1); }}>{M011.tryAgain}</button>}
       <label className="pixel-font mt-3 block text-sm" htmlFor="letter">{T.surprise.message}</label>
       <textarea id="letter" className="input mt-1 min-h-32" maxLength={1200} placeholder={T.surprise.messagePh} value={text} disabled={!m} onChange={(e) => { setText(e.target.value); setMsg(""); }} />
       <div className="flex items-center gap-2"><button className="btn btn-primary" disabled={!m} onClick={async () => setMsg((await put({ id: "finale", message: text })) ?? T.surprise.saved)}>{T.surprise.save}</button><span role="status" className="text-sm text-[#ffe0a0]">{msg}</span></div>

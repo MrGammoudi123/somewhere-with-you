@@ -7,6 +7,8 @@ import type { Dir } from "@/game/bridge";
 import { GALLERY, GALLERY_SOLIDS, galleryCollides, SHOP_SPOTS, SHOP_WAYPOINTS, type BookshopSpotId } from "@/game/gallery";
 import type { Role } from "./activities";
 
+import { atCounter } from "@/m011/register";
+
 export const BOOKSHOP_KEY = "m008:bookshop";
 
 export type ItemId = "novel" | "poetry" | "journal" | "pen" | "washi" | "bookmark";
@@ -713,6 +715,7 @@ export function applyBookshop(state: BookshopState, cmd: BookshopCmd, ctx: Books
     case "checkout": {
       const c = state.customers.find((x) => x.id === cmd.customerId && x.phase === "at_register");
       if (!c) return { ok: false, error: "missing" };
+      if (!atCounter(c, now)) return { ok: false, error: "walking" };
       const given = Math.round(Number(cmd.given) || 0);
       const expected = Math.max(0, c.paid - c.total);
       const diff = Math.abs(given - expected);

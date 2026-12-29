@@ -228,6 +228,11 @@ try {
     for (const item of c.items.slice(1)) await cmd(g, { type: "pick", item }, SOURCE[item]);
     if (c.wantWrap) assert.equal((await cmd(g, { type: "wrap", bow: "gold" }, "wrap-desk")).status, 200);
     assert.equal((await cmd(g, { type: "serve", customerId: c.id }, "register-drop")).status, 200);
+    // The till opens when the customer has walked to it (M011).
+    const early = await cmd(h, { type: "checkout", customerId: c.id, given: 0 }, "register");
+    assert.equal(early.body.code, "walking", "no sale while the customer is still on the way");
+    const walking = (await shop()).customers.find((x) => x.id === c.id);
+    await new Promise((r) => setTimeout(r, Math.max(0, walking.path.at(-1).at - Date.now()) + 300));
     const before = await shop();
     const pay = () => cmd(h, { type: "checkout", customerId: c.id, given: c.paid - c.total }, "register");
     const both = await Promise.all([pay(), pay()]);

@@ -6,6 +6,7 @@ import { T } from "@/i18n/tn";
 import { getMe } from "@/lib/auth";
 import { galleryUnlocked } from "@/lib/midnight-server";
 import { crossSite, refused } from "@/lib/guard";
+import { readLetter } from "@/m011/letter-server";
 
 export const dynamic = "force-dynamic";
 const PREFIX = "m0072:memory:";
@@ -23,6 +24,8 @@ export async function GET(req: Request) {
   if (!me) return json({ error: T.err.unauthorized }, 401);
   const unlocked = galleryUnlocked(req);
   if (!unlocked && me.role !== "host") return json({ error: T.err.locked }, 403);
+  // Same session and release checks as above; the finale does not need three photographs.
+  if (req.headers.get("x-swy-part") === "letter") return json({ unlocked, message: await readLetter() });
   const rows = await db.select().from(worldState).where(like(worldState.key, PREFIX + "%"));
   const read = (id: string) => (rows.find((r) => r.key === PREFIX + id)?.value ?? {}) as Memory;
   return json({
