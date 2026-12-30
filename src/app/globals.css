@@ -205,3 +205,85 @@ html.left-handed .hud-row { flex-direction: row-reverse; }
 
 /* A message never sits on the countdown or its lantern button. */
 :has(.midnight-hud .panel) > .game-toast { top: auto; bottom: 11rem; }
+
+/* M013. The visual viewport shrinks independently of dvh on mobile keyboards. */
+.game-shell {
+  --top: max(8px, env(safe-area-inset-top));
+  --base: max(8px, env(safe-area-inset-bottom));
+  --left: max(8px, env(safe-area-inset-left));
+  --right: max(8px, env(safe-area-inset-right));
+  height: var(--visible-height, 100dvh);
+  container-type: size;
+}
+.game-shell :is(button, input:not([type=checkbox])) {
+  min-height: 44px !important;
+  min-width: 44px;
+}
+.game-shell :is(input,textarea) { font-size: max(16px,1rem); }
+.game-shell button:active:not(:disabled) { filter: brightness(1.18); }
+.game-shell :is(.hud-top,.hud-bottom,.dialog-shade) {
+  padding-inline: var(--left) var(--right);
+}
+.game-shell .hud-top { padding-top: var(--top); gap: 4px; }
+.game-shell .hud-bottom { padding-bottom: var(--base); }
+.game-shell nav, .game-shell .scroll, .hud-ideas, .hud-context {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+.game-shell nav { max-height: calc(100cqh - var(--top) - var(--base) - 56px); }
+.game-shell .hud-top:has(nav) { z-index: 39; }
+.game-shell .dialog-shade {
+  padding-block: var(--top) var(--base);
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  z-index: 55;
+  overscroll-behavior: contain;
+}
+.dialog-shade > .panel { max-height: calc(100% - 10px); max-width: min(100% - 10px, 32rem); }
+.dialog-shade header { flex-shrink: 0; }
+.dialog-shade header button { flex: none; }
+.game-shell .hud-context:empty { display: none; }
+.game-shell .hud-context:not(:empty) { max-height: min(36cqh, 320px); padding: 4px; pointer-events: auto; }
+.game-shell .hud-ideas, .game-shell .hud-log { max-height: 22cqh; overflow-y: auto; }
+.game-shell .hud-ideas { gap: 4px; }
+.game-shell .hud-log { pointer-events: auto; }
+.game-shell .game-toast { top: auto; bottom: calc(var(--base) + 196px); z-index: 29; max-width: 80%; }
+.game-shell:has(.hud-context:not(:empty),.hud-log,.hud-ideas) .game-toast { bottom: auto; top: calc(var(--top) + 56px); left: var(--left); translate: none; max-width: 46%; }
+.game-shell .hud-chat { gap: 4px; }
+.game-shell .hud-chat input { flex: 1; }
+.game-shell .hud-row button { padding-inline: 10px; }
+.game-shell .react-tray { right: var(--right); bottom: var(--base); max-width: calc(100% - var(--left) - var(--right) - 6px); }
+@container (width < 700px) or (height < 500px) {
+  .zone-banner { padding: 4px 6px; }
+  .zone-banner p + p { display: none; }
+  .game-shell .hud-joystick > div { width: 104px; height: 104px; }
+  .game-shell .game-toast { bottom: calc(var(--base) + 170px); }
+  .game-shell .hud-top .chip { max-width: 38cqw; overflow-wrap: anywhere; }
+  .game-shell .hud-top > button { padding-inline: 5px; }
+}
+@container (height < 500px) and (width > 480px) {
+  .game-shell:not(.in-cinema) .hud-chat { position: absolute; bottom: var(--base); left: 50%; translate: -50% 0; width: min(36cqw, 330px); }
+  .game-shell:not(.in-cinema) .hud-context:not(:empty) { position: absolute; bottom: calc(var(--base) + 54px); left: 50%; translate: -50% 0; width: 42cqw; max-height: 32cqh; }
+  .game-shell .game-toast { bottom: calc(var(--base) + 62px); max-width: 35%; padding: 4px; }
+  .game-shell .midnight-hud { top: var(--top); max-width: 40cqw; }
+  .game-shell .hud-top .chip { max-width: 18cqw; }
+}
+@container (height < 450px) {
+  .game-shell:has(.hud-chat input:focus) .hud-bottom > :not(.hud-chat,.hud-ideas) { display: none; }
+  .game-shell:not(.in-cinema) .hud-chat:focus-within { position: static; translate: none; width: 100%; margin: auto; }
+  .dialog-shade > .panel { padding: 6px 10px; }
+}
+/* Override Tailwind's important compact utility sizes, including legacy shop buttons. */
+@layer base {
+  .game-shell button { min-width: 44px !important; min-height: 44px !important; }
+}
+@container (height < 500px) and (width > 480px) {
+  .game-shell:not(.in-cinema) .midnight-hud {
+    left: var(--left);
+    translate: none;
+    width: min(55cqw, 310px);
+    max-width: none;
+    z-index: 24;
+  }
+  .midnight-hud > .panel { max-width: 100%; }
+}

@@ -52,3 +52,24 @@
 .studyProgress { height: 0.5rem; background: #171130; border: 1px solid #6f5aa6; }
 .studyProgress > span { display: block; height: 100%; background: #e3c17d; transition: width 250ms linear; }
 @media (prefers-reduced-motion: reduce) { .studyProgress > span { transition: none; } }
+
+.studySheet { display: flex; flex-direction: column; gap: 8px; text-align: center; }
+.studySheet .small { font-size: 0.875rem; }
+.studySheet .timer { color: #ffe0a0; font: 2.5rem/1 var(--pixel); font-variant-numeric: tabular-nums; }
+.studySheet .studyModes { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; }
+.column {
+  right: var(--right);
+  padding: 3px;
+  max-height: none;
+  bottom: calc(var(--base) + 194px);
+  overscroll-behavior: contain;
+}
+.column[data-gallery] { top: calc(var(--top) + 54px); }
+.column > * { flex-shrink: 0; }
+.column:has(.card) { pointer-events: auto; touch-action: pan-y; }
+@container (height < 500px) {
+  .column { top: calc(var(--top) + 52px) !important; bottom: calc(var(--base) + 60px); max-width: 36cqw; }
+  .column .card { width: 100%; }
+  .column .tools { gap: 4px; }
+  .column .chip { max-width: 100%; }
+}

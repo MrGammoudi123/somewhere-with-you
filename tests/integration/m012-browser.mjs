@@ -203,6 +203,7 @@ try {
   await step("study: timer survives refresh, nothing written while it runs, quiet mode keeps sync", async () => {
     await away(h);
     await at(g, GX + 286, 214, "gallery");
+    await press(g, "Study corner", true);
     await press(g, "Sit and study"); await press(g, "Study on my own"); await press(g, "Focus 25 min");
     const started = (await until(async () => (await state()).study.guest, "started")).at;
     await sleep(3000); await snap(g, "study-mobile");
@@ -211,6 +212,7 @@ try {
     const written = (await db.query("select updated_at from world_state where key='m012:live'")).rows[0].updated_at.getTime();
     await g.page.locator("output").filter({ hasText: /^2[34]:\d\d$/ }).waitFor();
     assert.equal((await state()).study.guest.at, started);
+    await press(g, "Study corner", true);
     await press(g, "Quiet mode");
     let syncs = 0; g.page.on("request", (r) => { if (r.url().includes("/api/world/sync")) syncs++; });
     await sleep(10000);
@@ -224,6 +226,7 @@ try {
   await step("study together: one server deadline across clients and refresh", async () => {
     await at(h, GX + 284, 196, "gallery");
     await at(g, GX + 272, 218, "gallery");
+    await press(h, "Study corner", true); await press(g, "Study corner", true);
     await press(h, "Invite · 25 min", true);
     await press(g, "Join session", true);
     const shared = await until(async () => (await state()).sharedStudy?.start ? (await state()).sharedStudy : null, "shared start");
@@ -232,6 +235,7 @@ try {
     await until(clocks, "matched clocks");
     await at(g, GX + 272, 218, "gallery");
     await until(clocks, "matched after reconnect");
+    await press(g, "Study corner", true);
     assert.equal((await state()).sharedStudy.start, shared.start);
     await press(g, "Stop timer", true);
     await until(async () => (await state()).sharedStudy.cancelled, "stopped");

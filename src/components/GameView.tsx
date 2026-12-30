@@ -1,4 +1,5 @@
 "use client";
+import { formatDT } from "@/lib/bookshop";
 import { gameRequest } from "@/lib/game-request";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Appearance } from "@/db/schema";
@@ -23,6 +24,7 @@ import FilmPicker from "./cinema/FilmPicker";
 import Icon, { type IconName } from "./Icon";
 import Journal from "./Journal";
 import { FrameCard, Surprise } from "./Memories";
+import Modal from "./Modal";
 import Midnight from "./Midnight";
 import M012 from "@/m012/M012";
 import Relationship from "./Relationship";
@@ -34,7 +36,7 @@ export type Info = {
   position: { x: number; y: number; dir: "up" | "down" | "left" | "right" } | null;
   relationship?: { startDate: string; serverNow: number; sample?: boolean } | null;
 };
-type Panel = "comfort" | "relationship" | "journal" | "deck" | "decor" | "book" | "surprise" | "films" | "upgrades" | "eya-note" | FrameId;
+type Panel = "shop" | "comfort" | "relationship" | "journal" | "deck" | "decor" | "book" | "surprise" | "films" | "upgrades" | "eya-note" | FrameId;
 const FRAMES: readonly string[] = ["library", "pizza", "months"];
 const IDLE: HudState = { action: null, near: false, sitting: false, bothSitting: false, linked: false, playing: null, canSit: false, star: 0 };
 const noChange = () => () => {};
@@ -78,8 +80,8 @@ function Joystick({ onMove }: { onMove: (x: number, y: number) => void }) {
   const end = () => { active.current = null; setKnob({ x: 0, y: 0 }); onMove(0, 0); };
   return (
     <div ref={base} aria-label={T.joystick} className="chip relative h-32 w-32 touch-none select-none opacity-90"
-      onPointerDown={(e) => { active.current = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); update(e); }}
-      onPointerMove={(e) => active.current === e.pointerId && update(e)} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
+      onPointerDown={(e) => { if (active.current !== null) return; active.current = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); update(e); }}
+      onPointerMove={(e) => active.current === e.pointerId && update(e)} onLostPointerCapture={(e) => { if (e.pointerId === active.current) end(); }}>
       <svg aria-hidden="true" viewBox="0 0 16 16" shapeRendering="crispEdges" className="absolute inset-0 h-full w-full"><path fill="#6f5aa6" d="M7 1h2v1H7zM6 2h4v1H6zM7 14h2v1H7zM6 13h4v1H6zM1 7h1v2H1zM2 6h1v4H2zM14 7h1v2h-1zM13 6h1v4h-1z" /></svg>
       <div className="btn btn-primary !pointer-events-none !absolute left-1/2 top-1/2 !m-0 h-12 w-12" style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))` }} />
     </div>
@@ -99,9 +101,28 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
   const [partnerHere, setPartnerHere] = useState(false);
   const [mate, setMate] = useState(info.partner?.name ?? T.status.partner);
   const [log, setLog] = useState<ChatMsg[]>([]);
-  const [toast, setToast] = useState("");
+  const [notices, setNotices] = useState<string[]>([]);
+  const toast = notices[0];
   const [hud, setHud] = useState<HudState>(IDLE);
   const [world, setWorld] = useState<WorldView>(() => viewFor(emptyWorld(), role));
+  const viewport = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const view = window.visualViewport;
+    const root = viewport.current;
+    if (!view || !root) return;
+    const sync = () => {
+      if (view.scale !== 1) return;
+      root.style.setProperty("--visible-height", view.height + "px");
+      root.style.top = view.offsetTop + "px";
+    };
+    sync();
+    view.addEventListener("resize", sync);
+    view.addEventListener("scroll", sync);
+    return () => {
+      view.removeEventListener("resize", sync);
+      view.removeEventListener("scroll", sync);
+    };
+  }, []);
   const touch = useSyncExternalStore(noChange, isTouch, () => false);
   const [menu, setMenu] = useState(false);
   const [tray, setTray] = useState(false);
@@ -124,13 +145,14 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
   const entering = useRef(false);
   const prefs = usePrefs();
   const [bare, setBare] = useState(false);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
   const say = useCallback((t: string) => {
-    setToast(t);
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(""), 3600);
+    setNotices(queue => queue.includes(t) ? queue : [...queue.slice(0, 2), t]);
   }, []);
+  useEffect(() => {
+    if (!toast || panel || menu || tray) return;
+    const timer = setTimeout(() => setNotices(queue => queue.slice(1)), 3600);
+    return () => clearTimeout(timer);
+  }, [toast, panel, menu, tray]);
 
   useEffect(() => {
     const unlock = () => audio.unlock();
@@ -412,9 +434,9 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
   if (hud.playing) context = <NowPlaying kind={hud.playing} onStop={letGo} />;
 
   return (
-    <div className={`fixed inset-0 overflow-hidden bg-[#14122a] ${inCinema ? "in-cinema" : ""}`} data-expanded={expanded || undefined} data-bare={bare || undefined}>
+    <div ref={viewport} className={`game-shell fixed inset-0 overflow-hidden bg-[#14122a] ${inCinema ? "in-cinema" : ""}`} data-expanded={expanded || undefined} data-bare={bare || undefined}>
       <div ref={host} className="absolute inset-0" />
-      {engine && <M012 bridge={engine.bridge} net={engine.net} role={role} names={names} say={say} hidden={!!panel || inCinema || tray || menu || !!hud.playing} />}
+      {engine && <M012 bridge={engine.bridge} net={engine.net} role={role} names={names} say={say} hidden={bare || !!panel || inCinema || tray || menu || !!hud.playing} />}
       {inCinema && engine && (
         <Cinema bridge={engine.bridge} net={engine.net} mate={mate} slot={slot} covered={!!panel || menu || !!ask || tray} expanded={expanded} onExpand={setExpanded}
           onFilms={() => setPanel("films")} say={say} ticker={ticker} />
@@ -426,9 +448,7 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
           {zoneInfo && !expanded && !(inCinema && showing) && !inLibrary && <div key={zone!.n} className={`zone-banner panel px-3 py-1.5 ${inCinema ? "mt-10" : ""}`}><p className="pixel-font text-base leading-tight text-[#ffe0a0]">{zoneInfo.name}</p><p lang="aeb-Latn" className="text-xs text-[#ffeedd]/85">{zoneInfo.blurb}</p></div>}
         </div>
         {inLibrary && shopView && (
-          <div className="hidden min-w-0 flex-1 justify-center md:flex">
-            <BookshopHud view={shopView} role={role} net={net} say={say} onOpenUpgrades={() => setPanel("upgrades")} />
-          </div>
+          <button className="btn btn-sm pointer-events-auto" onClick={() => setPanel("shop")} aria-haspopup="dialog">Shop · {formatDT(shopView.cash)}</button>
         )}
         <div className="pointer-events-auto relative flex shrink-0 items-center gap-1">
           <div className="chip flex min-h-9 items-center gap-2 px-2.5 text-xs font-bold" role="status">
@@ -453,10 +473,10 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
         </div>
       </div>
 
-      {inLibrary && shopView && (
-        <div className="pointer-events-none absolute inset-x-0 top-14 z-20 flex justify-center md:hidden">
+      {panel === "shop" && shopView && (
+        <Modal title="Bookshop" onClose={() => setPanel(null)}>
           <BookshopHud view={shopView} role={role} net={net} say={say} onOpenUpgrades={() => setPanel("upgrades")} />
-        </div>
+        </Modal>
       )}
       {toast && !inCinema && <div role="status" className="game-toast panel rise pointer-events-none absolute left-1/2 top-[11.5rem] z-50 w-max max-w-[88vw] -translate-x-1/2 px-4 py-2 text-center text-sm font-bold">{toast}</div>}
 
@@ -468,7 +488,7 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
 
       {/* bottom: context, joystick, actions, chat */}
       <div className="hud-bottom pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-1.5 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        <div className={inCinema ? "hud-context flex justify-center" : "flex justify-center sm:absolute sm:inset-x-0 sm:bottom-[4.1rem] lg:bottom-3"}>{context}</div>
+        <div className="hud-context flex justify-center">{context}</div>
         {inCinema && toast && <div role="status" className="hud-toast chip rise mx-auto max-w-[88vw] px-3 py-1 text-center text-sm font-bold">{toast}</div>}
         {lines.length > 0 && !expanded && (
           <div className="hud-log w-[min(78vw,21rem)] space-y-1" aria-live="polite">

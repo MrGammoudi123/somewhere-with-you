@@ -17,7 +17,7 @@ import { ERRORS, giftLine, SAY, UI } from "./words";
 import css from "./m012.module.css";
 
 type Lines = { flower: string; answer: string; sunrise: string };
-type Panel = null | "story" | "camera" | "prepare" | { note: Gift; text: string };
+type Panel = null | "study" | "story" | "camera" | "prepare" | { note: Gift; text: string };
 type Here = Scene012 & { zone: string; sitting: boolean; table: boolean; desk: boolean; finale: boolean; unlocked: boolean; online: boolean; mateZone: string; now: number; asked: boolean };
 
 const NOWHERE: Here = { nearFlower: false, mateNearFlower: false, moment: "none", dawn: null, zone: "", sitting: false, table: false, desk: false, finale: false, unlocked: false, online: false, mateZone: "", now: 0, asked: false };
@@ -259,7 +259,7 @@ export default function M012({ bridge, net, role, names, say, hidden }: {
       {count > 0 && timer && <div className={css.count} role="status">{count}<button className="btn btn-sm" onClick={() => setCount(0)}>{UI.cancel}</button></div>}
 
       {!count && !inDawn && !open && (
-        <div className={css.column} style={below ? { top: below } : undefined}>
+        <div className={css.column} data-gallery={here.zone === "gallery" || undefined} style={below ? { top: below } : undefined}>
           <div className={css.tools}>
             <button className="btn btn-icon pointer-events-auto" aria-label={UI.story} title={UI.story} onClick={() => { audio.play("page"); setPanel("story"); }}><Icon name="journal" /></button>
             <button className="btn btn-icon pointer-events-auto" aria-label={UI.camera} title={UI.camera} onClick={() => setPanel("camera")}>
@@ -294,54 +294,10 @@ export default function M012({ bridge, net, role, names, say, hidden }: {
           )}
 
           {here.zone === "gallery" && here.unlocked && (here.desk || running || pendingStudy || phase) && (
-            <div className={css.card}>
-              <p className={css.head}>{UI.study}</p>
-              {phase && shared ? (
-                <>
-                  <p className={css.studyLabel}>{phase.kind === "focus" ? UI.sharedFocus : UI.sharedBreak}</p>
-                  <output className={css.timer}>{phase.kind === "break" ? "☕ " : ""}{clock(sharedLeft)}</output>
-                  <div className={css.studyProgress} role="progressbar" aria-label="Session progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}><span style={{width: `${progress}%`}} /></div>
-                  <p className={css.small}>{here.mateZone === "gallery" ? `${them} · ${UI.studySync}` : UI.studyAway}</p>
-                  <div className={css.row}>
-                    <button className="btn btn-sm !min-h-11" disabled={studyBusy} onClick={() => void studyAction({ type: "study-end", id: shared.id })}>{UI.stop}</button>
-                    <button className="btn btn-sm !min-h-11" aria-pressed={quiet} onClick={() => setQuiet(!quiet)}>{quiet ? UI.awake : UI.quiet}</button>
-                  </div>
-                </>
-              ) : pendingStudy && shared ? (
-                <>
-                  <p className={css.small} role="status">{shared.by === role ? UI.studyWait(them) : UI.studyInvite(them, shared.minutes)}</p>
-                  <div className={css.row}>
-                    {shared.by !== role && <button className="btn btn-sm btn-gold !min-h-11" disabled={studyBusy || here.mateZone !== "gallery"} onClick={() => void studyAction({ type: "study-join", id: shared.id })}>{UI.joinStudy}</button>}
-                    <button className="btn btn-sm !min-h-11" disabled={studyBusy} onClick={() => void studyAction({ type: "study-end", id: shared.id })}>{shared.by === role ? UI.cancel : UI.declineStudy}</button>
-                  </div>
-                </>
-              ) : running && myStudy ? (
-                <>
-                  <p className={css.studyLabel}>{myStudy.kind === "break" ? UI.break : UI.studySolo}</p>
-                  <output className={css.timer}>{myStudy.kind === "break" ? "☕ " : ""}{clock(left)}</output>
-                  <div className={css.row}>
-                    {myStudy.kind === "focus" && <button className="btn btn-sm !min-h-11" disabled={studyBusy} onClick={() => void study(5, "break")}>{UI.break}</button>}
-                    <button className="btn btn-sm !min-h-11" disabled={studyBusy} onClick={() => void studyAction({ type: "study-stop" })}>{UI.stop}</button>
-                    <button className="btn btn-sm !min-h-11" aria-pressed={quiet} onClick={() => setQuiet(!quiet)}>{quiet ? UI.awake : UI.quiet}</button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  {!here.sitting && <button className="btn btn-sm btn-gold !min-h-11" onClick={() => bridge.scene?.toggleSit()}>{UI.sit}</button>}
-                  <div className={css.studyModes}>
-                    <button className="btn btn-sm !min-h-11" aria-pressed={studyMode === "together"} onClick={() => setStudyMode("together")}>{UI.together}</button>
-                    <button className="btn btn-sm !min-h-11" aria-pressed={studyMode === "solo"} onClick={() => setStudyMode("solo")}>{UI.studySolo}</button>
-                  </div>
-                  {studyMode === "together" && <p className={css.small}>{here.mateZone === "gallery" ? UI.studySync : "Your partner needs to be in the study corner."}</p>}
-                  <div className={css.row}>
-                    {[25, 45].map((m) => <button key={m} className="btn btn-sm !min-h-11" disabled={studyBusy || (studyMode === "together" && (here.mateZone !== "gallery" || studying(theirStudy, now)))} onClick={() => void (studyMode === "together" ? studyAction({ type: "study-invite", id: newId(), minutes: m }) : study(m, "focus"))}>{studyMode === "together" ? `Invite · ${m} min` : UI.focus(m)}</button>)}
-                  </div>
-                </>
-              )}
-              {quiet && <p className={css.small}>{UI.quietHint}</p>}
-              {!phase && studying(theirStudy, now) && <p className={css.small}>{UI.studying(them)}</p>}
-              <button className={css.link} onClick={() => { setKind("note"); setPanel("prepare"); }}>{UI.cheer}</button>
-            </div>
+            <button className={css.chip} aria-label={UI.study} aria-haspopup="dialog" onClick={() => setPanel("study")}>
+              {pendingStudy ? (shared?.by === role ? "Invitation sent" : UI.joinStudy) : UI.study}
+              {(phase || running) && <> · <output>{phase?.kind === "break" ? "☕ " : ""}{clock(phase ? sharedLeft : left)}</output></>}
+            </button>
           )}
 
           {here.zone === "vista" && here.unlocked && (askedSun || waitingSun || !dawnSeen ? (
@@ -387,6 +343,57 @@ export default function M012({ bridge, net, role, names, say, hidden }: {
         </div>
       )}
 
+      {panel === "study" && (
+        <Modal title={UI.study} icon="journal" onClose={() => setPanel(null)}>
+          <div className={css.studySheet}>
+              {phase && shared ? (
+                <>
+                  <p className={css.studyLabel}>{phase.kind === "focus" ? UI.sharedFocus : UI.sharedBreak}</p>
+                  <output className={css.timer}>{phase.kind === "break" ? "☕ " : ""}{clock(sharedLeft)}</output>
+                  <div className={css.studyProgress} role="progressbar" aria-label="Session progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}><span style={{width: `${progress}%`}} /></div>
+                  <p className={css.small}>{here.mateZone === "gallery" ? `${them} · ${UI.studySync}` : UI.studyAway}</p>
+                  <div className={css.row}>
+                    <button className="btn btn-sm !min-h-11" disabled={studyBusy} onClick={() => void studyAction({ type: "study-end", id: shared.id })}>{UI.stop}</button>
+                    <button className="btn btn-sm !min-h-11" aria-pressed={quiet} onClick={() => setQuiet(!quiet)}>{quiet ? UI.awake : UI.quiet}</button>
+                  </div>
+                </>
+              ) : pendingStudy && shared ? (
+                <>
+                  <p className={css.small} role="status">{shared.by === role ? UI.studyWait(them) : UI.studyInvite(them, shared.minutes)}</p>
+                  <div className={css.row}>
+                    {shared.by !== role && <button className="btn btn-sm btn-gold !min-h-11" disabled={studyBusy || here.mateZone !== "gallery"} onClick={() => void studyAction({ type: "study-join", id: shared.id })}>{UI.joinStudy}</button>}
+                    <button className="btn btn-sm !min-h-11" disabled={studyBusy} onClick={() => void studyAction({ type: "study-end", id: shared.id })}>{shared.by === role ? UI.cancel : UI.declineStudy}</button>
+                  </div>
+                </>
+              ) : running && myStudy ? (
+                <>
+                  <p className={css.studyLabel}>{myStudy.kind === "break" ? UI.break : UI.studySolo}</p>
+                  <output className={css.timer}>{myStudy.kind === "break" ? "☕ " : ""}{clock(left)}</output>
+                  <div className={css.row}>
+                    {myStudy.kind === "focus" && <button className="btn btn-sm !min-h-11" disabled={studyBusy} onClick={() => void study(5, "break")}>{UI.break}</button>}
+                    <button className="btn btn-sm !min-h-11" disabled={studyBusy} onClick={() => void studyAction({ type: "study-stop" })}>{UI.stop}</button>
+                    <button className="btn btn-sm !min-h-11" aria-pressed={quiet} onClick={() => setQuiet(!quiet)}>{quiet ? UI.awake : UI.quiet}</button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  {!here.sitting && <button className="btn btn-sm btn-gold !min-h-11" onClick={() => bridge.scene?.toggleSit()}>{UI.sit}</button>}
+                  <div className={css.studyModes}>
+                    <button className="btn btn-sm !min-h-11" aria-pressed={studyMode === "together"} onClick={() => setStudyMode("together")}>{UI.together}</button>
+                    <button className="btn btn-sm !min-h-11" aria-pressed={studyMode === "solo"} onClick={() => setStudyMode("solo")}>{UI.studySolo}</button>
+                  </div>
+                  {studyMode === "together" && <p className={css.small}>{here.mateZone === "gallery" ? UI.studySync : "Your partner needs to be in the study corner."}</p>}
+                  <div className={css.row}>
+                    {[25, 45].map((m) => <button key={m} className="btn btn-sm !min-h-11" disabled={studyBusy || (studyMode === "together" && (here.mateZone !== "gallery" || studying(theirStudy, now)))} onClick={() => void (studyMode === "together" ? studyAction({ type: "study-invite", id: newId(), minutes: m }) : study(m, "focus"))}>{studyMode === "together" ? `Invite · ${m} min` : UI.focus(m)}</button>)}
+                  </div>
+                </>
+              )}
+              {quiet && <p className={css.small}>{UI.quietHint}</p>}
+              {!phase && studying(theirStudy, now) && <p className={css.small}>{UI.studying(them)}</p>}
+              <button className={css.link} onClick={() => { setKind("note"); setPanel("prepare"); }}>{UI.cheer}</button>
+          </div>
+        </Modal>
+      )}
       {panel === "story" && <Story live={live} names={names} role={role} onClose={() => setPanel(null)} />}
       {panel === "camera" && (
         <Modal title={UI.camera} icon="star" onClose={() => setPanel(null)}>

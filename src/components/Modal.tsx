@@ -26,7 +26,7 @@ export default function Modal({ title, icon, onClose, children, closeLabel = T.m
     return () => { window.removeEventListener("keydown", key); before?.focus?.({ preventScroll: true }); };
   }, []);
   return (
-    <div className="absolute inset-0 z-40 grid place-items-center bg-[#0a0d2a]/65 p-3" onClick={onClose}>
+    <div className="dialog-shade absolute inset-0 z-40 grid place-items-center bg-[#0a0d2a]/65 p-3" onClick={(e) => { e.stopPropagation(); if (e.target === e.currentTarget) onClose(); }}>
       <section ref={box} role="dialog" aria-modal="true" aria-label={title} className={`panel popin flex max-h-[88dvh] w-full flex-col p-4 ${wide ? "max-w-lg" : "max-w-sm"}`} onClick={(e) => e.stopPropagation()}>
         <header className="flex items-center justify-between gap-3">
           <h2 className="pixel-font flex min-w-0 items-center gap-2 text-xl font-semibold">{icon && <Icon name={icon} size={24} />}<span>{title}</span></h2>
