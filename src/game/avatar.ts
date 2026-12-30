@@ -82,7 +82,17 @@ export class Avatar {
     this.label.setPosition(x, top).setVisible(this.sprite.visible && showLabel);
     if (this.side) this.bubble?.setPosition(x + this.side * (this.bubbleSize.w + 10), Math.max(y - 8, this.ceiling + this.bubbleSize.h + 5));
     else this.bubble?.setPosition(x, top - (showLabel ? 9 : 2) - this.bubbleLift);
-    this.bubble?.setVisible(this.sprite.visible && !this.hush);
+    if (this.bubble) {
+      // Keep the whole sentence on screen as a speaker passes the camera edge.
+      const view = this.scene.cameras.main.worldView;
+      const pad = this.bubbleSize.w + 2;
+      const onScreen = view.contains(x, y);
+      if (onScreen && !this.side) {
+        this.bubble.x = Math.round(Phaser.Math.Clamp(x, view.left + pad, view.right - pad));
+        this.bubble.y = Math.round(Math.max(this.bubble.y, view.top + this.bubbleSize.h + 6));
+      }
+      this.bubble.setVisible(this.sprite.visible && !this.hush && (onScreen || !!this.side));
+    }
   }
 
   setShown(v: boolean) {
@@ -109,7 +119,7 @@ export class Avatar {
     g.fillStyle(fill).fillRect(-w + 2, -h - 3, w * 2 - 4, h - 1).fillRect(-w + 1, -h - 2, w * 2 - 2, h - 3).fillRect(-2, -4, 4, 2).fillRect(-1, -2, 2, 1);
     t.setY(-6);
     const box = s.add.container(this.x, this.y - FRAME_H, [g, t]).setDepth(9600).setScale(0.6);
-    s.tweens.add({ targets: box, scale: 1, duration: 170, ease: "Back.easeOut" });
+    s.tweens.add({ targets: box, scale: 1, duration: 150, ease: "Quad.easeOut" });
     this.bubble = box;
     this.bubbleTimer = s.time.delayedCall(Math.min(10000, 3200 + text.length * 75), () => {
       s.tweens.add({ targets: box, alpha: 0, duration: 260, onComplete: () => { box.destroy(); if (this.bubble === box) this.bubble = undefined; } });

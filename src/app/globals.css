@@ -308,3 +308,10 @@ html.left-handed .hud-row { flex-direction: row-reverse; }
 @container (height < 290px) {
   .game-shell:has(.hud-chat input:focus) > .game-toast { visibility: hidden; }
 }
+/* Leave the reading chair and its occupant visible while greetings arrive. */
+@container (width < 600px) and (height >= 450px) {
+  .game-shell:has([data-gallery]) .game-toast {
+    left: var(--left); top: calc(var(--top) + 58px); bottom: auto;
+    translate: none; max-width: 45%; padding: 6px; overflow-wrap: anywhere;
+  }
+}
