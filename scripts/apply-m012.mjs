@@ -13,7 +13,7 @@ const edit = (file, before, after, marker = after) => EDITS.push([file, before, 
 
 const A = "src/lib/activities-server.ts";
 edit(A, `import { CINEMA_KEY } from "./cinema";`, `import { CINEMA_KEY } from "./cinema";\nimport { LIVE_KEY } from "@/m012/state";`);
-edit(A, `OWNER_KEYS.host, OWNER_KEYS.guest];`, `OWNER_KEYS.host, OWNER_KEYS.guest, LIVE_KEY];`);
+edit(A, `OWNER_KEYS.host, OWNER_KEYS.guest];`, `OWNER_KEYS.host, OWNER_KEYS.guest, LIVE_KEY];`, "LIVE_KEY];");
 edit(A, `r.key !== REACTION_KEY && `, `r.key !== REACTION_KEY && r.key !== LIVE_KEY && `);
 
 const S = "src/app/api/world/sync/route.ts";
@@ -23,7 +23,7 @@ edit(S, `    rev,\n    ...(b.rev === rev`, `    ...(await m012Sync(req, rows, mi
 
 const N = "src/game/net.ts";
 edit(N, `import { ageEventIn, eventAlarm } from "@/m011/event";`, `import { ageEventIn, eventAlarm } from "@/m011/event";\nimport { m012 } from "@/m012/link";\nimport type { Live } from "@/m012/state";`, `import { m012 } from "@/m012/link";`);
-edit(N, `claim: this.claim }),`, `claim: this.claim, m012: m012.rev(this.bridge) }),`);
+edit(N, `claim: this.claim }),`, `claim: this.claim, m012: m012.rev(this.bridge) }),`, "m012: m012.rev(this.bridge)");
 edit(N, `    if (d.superseded) return true;\n    this.claim = false;\n`, `    if (d.superseded) return true;\n    this.claim = false;\n    m012.apply(this.bridge, (d as { m012?: Live }).m012);\n`);
 
 const G = "src/components/GameView.tsx";
@@ -39,7 +39,23 @@ export function plan(read) {
     if (!source.includes(marker)) {
       const found = source.split(before).length - 1;
       if (found === 1) source = source.replace(before, () => after);
-      else failures.push(`${file}: expected one match, found ${found}, near ${JSON.stringify(before.slice(0, 70))}`);
+      else if (file === A && before === "OWNER_KEYS.host, OWNER_KEYS.guest];") {
+        // The authenticated release can add its own sync keys. Preserve all of them.
+        const arrays = [...source.matchAll(/export\s+const\s+SYNC_KEYS\s*=\s*\[([\s\S]*?)\]\s*;/g)];
+        if (arrays.length !== 1) failures.push(`${file}: cannot locate unique SYNC_KEYS array`);
+        else if (!/\bLIVE_KEY\b/.test(arrays[0][1])) {
+          const match = arrays[0][0];
+          const replacement = match.replace(/,?\s*\]\s*;$/, ", LIVE_KEY];");
+          source = source.replace(match, () => replacement);
+        }
+      } else if (file === N && before === "claim: this.claim }),") {
+        // Production may have additional sync fields after claim. Never replace them.
+        const claims = [...source.matchAll(/\bclaim\s*:\s*this\.claim\b/g)];
+        const revisions = [...source.matchAll(/\brev\s*:\s*this\.bridge\.worldRev\b/g)];
+        const match = claims.length === 1 ? claims[0][0] : revisions.length === 1 ? revisions[0][0] : null;
+        if (!match) failures.push(`${file}: cannot locate unique sync command field`);
+        else source = source.replace(match, () => match + ", m012: m012.rev(this.bridge)");
+      } else failures.push(`${file}: expected one match, found ${found}, near ${JSON.stringify(before.slice(0, 70))}`);
     }
     files.set(file, source);
   }
