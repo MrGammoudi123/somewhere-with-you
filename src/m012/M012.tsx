@@ -11,7 +11,7 @@ import { getJson, m012, newId, send } from "./link";
 import { morningSound } from "./sound";
 import { stageFor } from "./registry";
 import type { Scene012 } from "./stage";
-import { HOME_TABLE, mate, NOTE_MAX, READY_TTL, studying, SUNRISE_MS, type Gift, type GiftKind, type Role } from "./state";
+import { HOME_TABLE, mate, NOTE_MAX, READY_TTL, sharedStudyPending, sharedStudyPhase, studying, SUNRISE_MS, type Cmd, type Gift, type GiftKind, type Role } from "./state";
 import Story from "./Story";
 import { ERRORS, giftLine, SAY, UI } from "./words";
 import css from "./m012.module.css";
@@ -21,7 +21,7 @@ type Panel = null | "story" | "camera" | "prepare" | { note: Gift; text: string 
 type Here = Scene012 & { zone: string; sitting: boolean; table: boolean; desk: boolean; finale: boolean; unlocked: boolean; online: boolean; mateZone: string; now: number; asked: boolean };
 
 const NOWHERE: Here = { nearFlower: false, mateNearFlower: false, moment: "none", dawn: null, zone: "", sitting: false, table: false, desk: false, finale: false, unlocked: false, online: false, mateZone: "", now: 0, asked: false };
-const clock = (ms: number) => `${Math.floor(ms / 60_000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+const clock = (ms: number) => { const seconds = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`; };
 
 /** While a dialog is open this player neither walks nor triggers shortcuts. */
 function holdStill(bridge: GameBridge) {
@@ -42,6 +42,9 @@ export default function M012({ bridge, net, role, names, say, hidden }: {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [quiet, setQuiet] = useState(false);
+  const [studyMode, setStudyMode] = useState<"solo" | "together">("together");
+  const [studyBusy, setStudyBusy] = useState(false);
+  const studyLock = useRef(false);
   const [timer, setTimer] = useState(true);
   const [count, setCount] = useState(0);
   const [shot, setShot] = useState<HTMLImageElement | null>(null);
@@ -190,12 +193,17 @@ export default function M012({ bridge, net, role, names, say, hidden }: {
     const d = g.noted ? await getJson<{ note: string }>(`/api/world/m012?part=note&id=${g.id}`) : { note: "" };
     setPanel({ note: g, text: d ? d.note : UI.failed });
   }
-  async function study(minutes: number, k: "focus" | "break") {
-    const r = await send(bridge, { type: "study", minutes, kind: k });
-    if (!r.ok) return fail(r.code);
-    audio.play("page");
-    if (k === "focus") say(SAY.study);
+  async function studyAction(cmd: Cmd) {
+    if (studyLock.current) return;
+    studyLock.current = true; setStudyBusy(true);
+    try {
+      const r = await send(bridge, cmd);
+      if (!r.ok) return fail(r.code);
+      if (cmd.type === "study-end" || cmd.type === "study-stop") setQuiet(false);
+      if (cmd.type === "study" || cmd.type === "study-join") { audio.play("page"); say(SAY.study); }
+    } finally { studyLock.current = false; setStudyBusy(false); }
   }
+  const study = (minutes: number, kind: "focus" | "break") => studyAction({ type: "study", minutes, kind, id: newId() });
   async function sunrise(together: boolean) {
     setDawnSeen(true); setDawnOver(false);
     if (together) {
@@ -211,6 +219,26 @@ export default function M012({ bridge, net, role, names, say, hidden }: {
   const myStudy = live?.study[role] ?? null, theirStudy = live?.study[mate(role)] ?? null;
   const now = here.now;
   const running = studying(myStudy, now), left = running && myStudy ? myStudy.at + myStudy.minutes * 60_000 - now : 0;
+  const shared = live?.sharedStudy ?? null;
+  const pendingStudy = sharedStudyPending(shared, now);
+  const phase = sharedStudyPhase(shared, now);
+  const sharedLeft = phase ? Math.max(0, phase.end - now) : 0;
+  const progress = phase ? Math.min(100, Math.max(0, (1 - sharedLeft / phase.duration) * 100)) : 0;
+  const sharedBell = useRef("");
+  useEffect(() => {
+    if (!shared || shared.cancelled || shared.start === null || !now) return;
+    const focusEnd = shared.start + shared.minutes * 60_000;
+    const doneAt = focusEnd + 5 * 60_000;
+    const stamp = now >= doneAt && now - doneAt < 60_000 ? "done" : now >= focusEnd && now - focusEnd < 60_000 ? "break" : "";
+    if (!stamp || sharedBell.current === shared.id + stamp) return;
+    sharedBell.current = shared.id + stamp; audio.play("bell");
+    say(stamp === "done" ? UI.studyBreakDone : UI.studyBreakStart); setQuiet(false);
+  }, [shared, now, say]);
+  useEffect(() => {
+    if (!quiet || ((running || phase) && here.zone === "gallery")) return;
+    const reset = setTimeout(() => setQuiet(false), 0);
+    return () => clearTimeout(reset);
+  }, [quiet, running, phase, here.zone]);
   const rang = useRef(0);
   useEffect(() => {
     if (!myStudy || running || !now || rang.current === myStudy.at || now - (myStudy.at + myStudy.minutes * 60_000) > 60_000) return;
@@ -265,26 +293,53 @@ export default function M012({ bridge, net, role, names, say, hidden }: {
             </div>
           )}
 
-          {here.zone === "gallery" && (here.desk || running) && (
+          {here.zone === "gallery" && here.unlocked && (here.desk || running || pendingStudy || phase) && (
             <div className={css.card}>
               <p className={css.head}>{UI.study}</p>
-              {running && myStudy ? (
+              {phase && shared ? (
                 <>
-                  <output className={css.timer}>{myStudy.kind === "break" ? "☕ " : ""}{clock(left)}</output>
+                  <p className={css.studyLabel}>{phase.kind === "focus" ? UI.sharedFocus : UI.sharedBreak}</p>
+                  <output className={css.timer}>{phase.kind === "break" ? "☕ " : ""}{clock(sharedLeft)}</output>
+                  <div className={css.studyProgress} role="progressbar" aria-label="Session progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)}><span style={{width: `${progress}%`}} /></div>
+                  <p className={css.small}>{here.mateZone === "gallery" ? `${them} · ${UI.studySync}` : UI.studyAway}</p>
                   <div className={css.row}>
-                    {myStudy.kind === "focus" && <button className="btn btn-sm !min-h-11" onClick={() => void study(5, "break")}>{UI.break}</button>}
-                    <button className="btn btn-sm !min-h-11" onClick={() => { void send(bridge, { type: "study-stop" }); setQuiet(false); }}>{UI.stop}</button>
+                    <button className="btn btn-sm !min-h-11" disabled={studyBusy} onClick={() => void studyAction({ type: "study-end", id: shared.id })}>{UI.stop}</button>
                     <button className="btn btn-sm !min-h-11" aria-pressed={quiet} onClick={() => setQuiet(!quiet)}>{quiet ? UI.awake : UI.quiet}</button>
                   </div>
-                  {quiet && <p className={css.small}>{UI.quietHint}</p>}
+                </>
+              ) : pendingStudy && shared ? (
+                <>
+                  <p className={css.small} role="status">{shared.by === role ? UI.studyWait(them) : UI.studyInvite(them, shared.minutes)}</p>
+                  <div className={css.row}>
+                    {shared.by !== role && <button className="btn btn-sm btn-gold !min-h-11" disabled={studyBusy || here.mateZone !== "gallery"} onClick={() => void studyAction({ type: "study-join", id: shared.id })}>{UI.joinStudy}</button>}
+                    <button className="btn btn-sm !min-h-11" disabled={studyBusy} onClick={() => void studyAction({ type: "study-end", id: shared.id })}>{shared.by === role ? UI.cancel : UI.declineStudy}</button>
+                  </div>
+                </>
+              ) : running && myStudy ? (
+                <>
+                  <p className={css.studyLabel}>{myStudy.kind === "break" ? UI.break : UI.studySolo}</p>
+                  <output className={css.timer}>{myStudy.kind === "break" ? "☕ " : ""}{clock(left)}</output>
+                  <div className={css.row}>
+                    {myStudy.kind === "focus" && <button className="btn btn-sm !min-h-11" disabled={studyBusy} onClick={() => void study(5, "break")}>{UI.break}</button>}
+                    <button className="btn btn-sm !min-h-11" disabled={studyBusy} onClick={() => void studyAction({ type: "study-stop" })}>{UI.stop}</button>
+                    <button className="btn btn-sm !min-h-11" aria-pressed={quiet} onClick={() => setQuiet(!quiet)}>{quiet ? UI.awake : UI.quiet}</button>
+                  </div>
                 </>
               ) : (
-                <div className={css.row}>
+                <>
                   {!here.sitting && <button className="btn btn-sm btn-gold !min-h-11" onClick={() => bridge.scene?.toggleSit()}>{UI.sit}</button>}
-                  {[25, 45].map((m) => <button key={m} className="btn btn-sm !min-h-11" onClick={() => void study(m, "focus")}>{UI.focus(m)}</button>)}
-                </div>
+                  <div className={css.studyModes}>
+                    <button className="btn btn-sm !min-h-11" aria-pressed={studyMode === "together"} onClick={() => setStudyMode("together")}>{UI.together}</button>
+                    <button className="btn btn-sm !min-h-11" aria-pressed={studyMode === "solo"} onClick={() => setStudyMode("solo")}>{UI.studySolo}</button>
+                  </div>
+                  {studyMode === "together" && <p className={css.small}>{here.mateZone === "gallery" ? UI.studySync : "Your partner needs to be in the study corner."}</p>}
+                  <div className={css.row}>
+                    {[25, 45].map((m) => <button key={m} className="btn btn-sm !min-h-11" disabled={studyBusy || (studyMode === "together" && (here.mateZone !== "gallery" || studying(theirStudy, now)))} onClick={() => void (studyMode === "together" ? studyAction({ type: "study-invite", id: newId(), minutes: m }) : study(m, "focus"))}>{studyMode === "together" ? `Invite · ${m} min` : UI.focus(m)}</button>)}
+                  </div>
+                </>
               )}
-              {studying(theirStudy, now) && <p className={css.small}>{UI.studying(them)}</p>}
+              {quiet && <p className={css.small}>{UI.quietHint}</p>}
+              {!phase && studying(theirStudy, now) && <p className={css.small}>{UI.studying(them)}</p>}
               <button className={css.link} onClick={() => { setKind("note"); setPanel("prepare"); }}>{UI.cheer}</button>
             </div>
           )}

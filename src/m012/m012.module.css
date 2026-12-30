@@ -45,3 +45,10 @@
 :global(.calm) .turnNext, :global(.calm) .turnPrev, :global(.calm) .line { animation: none; }
 @media (prefers-reduced-motion: reduce) { .turnNext, .turnPrev, .line { animation: none; } }
 @media (max-height: 520px) { .art { max-width: 11rem; } .paper { min-height: 0; padding: 0.4rem 0.8rem; } .column { top: calc(env(safe-area-inset-top) + 3.6rem); max-height: calc(100% - 8rem); } .cinema { bottom: 4.5rem; } }
+
+.studyLabel { color: #ffe0a0; font-size: 0.76rem; text-align: center; font-weight: 800; }
+.studyModes { display: grid; gap: 0.25rem; }
+.studyModes button[aria-pressed="true"] { border-color: #e8c888; background: #514172; color: #fff1d4; }
+.studyProgress { height: 0.5rem; background: #171130; border: 1px solid #6f5aa6; }
+.studyProgress > span { display: block; height: 100%; background: #e3c17d; transition: width 250ms linear; }
+@media (prefers-reduced-motion: reduce) { .studyProgress > span { transition: none; } }

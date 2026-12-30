@@ -22,7 +22,23 @@ export type Gift = {
   together: boolean;
   collected: number | null; thanked: number | null;
 };
-export type Study = { at: number; minutes: number; kind: "focus" | "break" };
+export type Study = { at: number; minutes: number; kind: "focus" | "break"; id?: string };
+/** One invitation, one authoritative start, one automatic break; no timer tick writes. */
+export type SharedStudy = {
+  id: string; by: Role; invitedAt: number; minutes: 25 | 45;
+  start: number | null; cancelled: boolean;
+};
+export const STUDY_BREAK_MIN = 5;
+export const sharedStudyPending = (s: SharedStudy | null | undefined, now: number) =>
+  !!s && !s.cancelled && s.start === null && now - s.invitedAt < READY_TTL;
+export function sharedStudyPhase(s: SharedStudy | null | undefined, now: number) {
+  if (!s || s.cancelled || s.start === null) return null;
+  const focusEnd = s.start + s.minutes * 60_000;
+  const end = focusEnd + STUDY_BREAK_MIN * 60_000;
+  if (now < focusEnd) return { kind: "focus" as const, end: focusEnd, duration: s.minutes * 60_000 };
+  if (now < end) return { kind: "break" as const, end, duration: STUDY_BREAK_MIN * 60_000 };
+  return null;
+}
 export const MEMORY_IDS = [
   "lanterns", "tree", "new-year", "castle", "shop-sale", "coffee", "pizza", "dance", "film",
   "photo", "flower", "sunrise", "sunrise-solo", "care", "study",
@@ -39,6 +55,7 @@ export type Live = {
   sunrise: { ready: Partial<Record<Role, number>>; start: number | null };
   gifts: Gift[];
   study: Record<Role, Study | null>;
+  sharedStudy: SharedStudy | null;
   memories: Memory[];
   seen: Partial<Record<Role, number>>;
   arrived: Partial<Record<Role, number>>;
@@ -46,7 +63,7 @@ export type Live = {
 
 export const emptyLive = (now: number): Live => ({
   v: 1, rev: 0, since: now, flower: null, sunrise: { ready: {}, start: null }, gifts: [],
-  study: { host: null, guest: null }, memories: [], seen: {}, arrived: {},
+  study: { host: null, guest: null }, sharedStudy: null, memories: [], seen: {}, arrived: {},
 });
 export function readLive(value: unknown, now: number): Live {
   const v = value as Partial<Live> | null | undefined;
@@ -78,12 +95,15 @@ export type Cmd =
   | { type: "gift"; id: string; kind: GiftKind; noted: boolean }
   | { type: "collect"; id: string }
   | { type: "thank"; id: string }
-  | { type: "study"; minutes: number; kind: "focus" | "break" }
+  | { type: "study"; minutes: number; kind: "focus" | "break"; id?: string }
+  | { type: "study-invite"; id: string; minutes: number }
+  | { type: "study-join"; id: string }
+  | { type: "study-end"; id: string }
   | { type: "study-stop" }
   | { type: "arrive" }
   | { type: "photo-taken" };
 
-export type ErrorCode = "far" | "full" | "locked" | "missing" | "notyours" | "place" | "bad" | "alone";
+export type ErrorCode = "far" | "full" | "locked" | "missing" | "notyours" | "place" | "bad" | "alone" | "busy";
 export type Outcome =
   | { ok: true; state: Live; event: "done" | "duplicate" | "waiting" | "started"; removed: string[]; awayMs?: number | null }
   | { ok: false; code: ErrorCode };
@@ -183,10 +203,46 @@ export function apply(prev: Live, cmd: Cmd, role: Role, ctx: Ctx): Outcome {
       g.thanked = now;
       return done();
     }
+    case "study-invite": {
+      if (!ctx.eligible) return fail("locked");
+      if (!present(me, "gallery")) return fail("place");
+      if (!present(partner, "gallery")) return fail("alone");
+      if (typeof cmd.id !== "string" || !/^[\w-]{8,40}$/.test(cmd.id) || (cmd.minutes !== 25 && cmd.minutes !== 45)) return fail("bad");
+      const old = s.sharedStudy;
+      if (old?.id === cmd.id) return done("duplicate");
+      if (sharedStudyPending(old, now) || sharedStudyPhase(old, now) || studying(s.study.host, now) || studying(s.study.guest, now)) return fail("busy");
+      s.sharedStudy = { id: cmd.id, by: role, invitedAt: now, minutes: cmd.minutes, start: null, cancelled: false };
+      return done("waiting");
+    }
+    case "study-join": {
+      if (!ctx.eligible) return fail("locked");
+      const pending = s.sharedStudy;
+      if (!pending || pending.id !== cmd.id || pending.cancelled) return fail("missing");
+      if (pending.by === role) return fail("notyours");
+      if (pending.start !== null) return done("duplicate");
+      if (!sharedStudyPending(pending, now)) return fail("missing");
+      if (!present(me, "gallery") || !present(partner, "gallery")) return fail("place");
+      if (studying(s.study.host, now) || studying(s.study.guest, now)) return fail("busy");
+      pending.start = now;
+      remember(s, "study", now, true);
+      return done("started");
+    }
+    case "study-end": {
+      const current = s.sharedStudy;
+      if (!current || current.id !== cmd.id || current.cancelled) return done("duplicate");
+      if (!sharedStudyPending(current, now) && !sharedStudyPhase(current, now)) return done("duplicate");
+      current.cancelled = true;
+      return done();
+    }
     case "study": {
+      if (!ctx.eligible) return fail("locked");
       if (!Number.isInteger(cmd.minutes) || cmd.minutes < 1 || cmd.minutes > 90 || (cmd.kind !== "focus" && cmd.kind !== "break")) return fail("bad");
-      if (me.zone !== "gallery") return fail("place");
-      s.study[role] = { at: now, minutes: cmd.minutes, kind: cmd.kind };
+      if (!present(me, "gallery")) return fail("place");
+      if (sharedStudyPending(s.sharedStudy, now) || sharedStudyPhase(s.sharedStudy, now)) return fail("busy");
+      const own = s.study[role];
+      if (own && cmd.id && own.id === cmd.id) return done("duplicate");
+      if (studying(own, now) && own?.kind === cmd.kind) return done("duplicate");
+      s.study[role] = { at: now, minutes: cmd.minutes, kind: cmd.kind, ...(cmd.id ? { id: cmd.id } : {}) };
       const other = s.study[mate(role)];
       if (cmd.kind === "focus" && other?.kind === "focus" && studying(other, now) && present(partner, "gallery")) remember(s, "study", now, true);
       return done();

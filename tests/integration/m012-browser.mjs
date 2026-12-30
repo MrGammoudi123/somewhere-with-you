@@ -203,7 +203,7 @@ try {
   await step("study: timer survives refresh, nothing written while it runs, quiet mode keeps sync", async () => {
     await away(h);
     await at(g, GX + 286, 214, "gallery");
-    await press(g, "Sit and study"); await press(g, "Focus 25 min");
+    await press(g, "Sit and study"); await press(g, "Study on my own"); await press(g, "Focus 25 min");
     const started = (await until(async () => (await state()).study.guest, "started")).at;
     await sleep(3000); await snap(g, "study-mobile");
     await at(g, GX + 286, 214, "gallery");
@@ -219,6 +219,23 @@ try {
     await snap(g, "study-quiet-mobile");
     await press(g, "Back to the island"); await press(g, "Stop timer");
     return `${syncs} syncs in 10 s of quiet mode`;
+  });
+
+  await step("study together: one server deadline across clients and refresh", async () => {
+    await at(h, GX + 284, 196, "gallery");
+    await at(g, GX + 272, 218, "gallery");
+    await press(h, "Invite · 25 min", true);
+    await press(g, "Join session", true);
+    const shared = await until(async () => (await state()).sharedStudy?.start ? (await state()).sharedStudy : null, "shared start");
+    const seconds = (text) => { const [m, s] = text.trim().split(":").map(Number); return m * 60 + s; };
+    const clocks = async () => Math.abs(seconds(await h.page.locator("output").first().innerText()) - seconds(await g.page.locator("output").first().innerText())) <= 1;
+    await until(clocks, "matched clocks");
+    await at(g, GX + 272, 218, "gallery");
+    await until(clocks, "matched after reconnect");
+    assert.equal((await state()).sharedStudy.start, shared.start);
+    await press(g, "Stop timer", true);
+    await until(async () => (await state()).sharedStudy.cancelled, "stopped");
+    return "shared countdown and reconnect";
   });
 
   await step("offline: a lost connection leaves the gift intact and a retry applies once", async () => {

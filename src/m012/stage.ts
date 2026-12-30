@@ -12,7 +12,7 @@ import { getPrefs } from "@/lib/prefs";
 import { drawBed, drawBird, drawButterfly, drawCup, drawDesk, drawFlower, drawNote, drawPizzaBox, drawSun, drawThanks, FLOWER_FRAMES, paintDawn } from "./art";
 import { m012 } from "./link";
 import { stages } from "./registry";
-import { DESK, FLOWER, FLOWER_MS, FLOWER_NEAR, HOME_TABLE, mate, studying, SUNRISE_MS } from "./state";
+import { DESK, FLOWER, FLOWER_MS, FLOWER_NEAR, HOME_TABLE, mate, sharedStudyPhase, studying, SUNRISE_MS } from "./state";
 
 type World = Phaser.Scene & { me: Avatar; partner?: Avatar };
 type Img = Phaser.GameObjects.Image;
@@ -209,7 +209,7 @@ export class M012Stage {
     // Warm windows: something is waiting for you, or the other one has just come home.
     const mine = waiting.some((g) => g.from !== role), homeNow = now - (s?.arrived[mate(role)] ?? 0) < 90_000;
     this.windows.forEach((w) => w.setVisible(!room).setAlpha(!room && (mine || homeNow) ? 0.55 + Math.sin(time / 900) * 0.08 : 0));
-    const busy = !!s && (studying(s.study.host, now) || studying(s.study.guest, now));
+    const busy = !!s && (sharedStudyPhase(s.sharedStudy, now) || studying(s.study.host, now) || studying(s.study.guest, now));
     const page = busy && !getPrefs().calm ? Math.floor(time / 650) % 4 : 0;
     if (page !== this.drawn.desk) { this.drawn.desk = page; this.desk.setTexture(`m12-desk-${page}`); if (busy && room === "gallery" && page === 1 && Math.floor(time / 2600) % 3 === 0) audio.play("page"); }
     this.desk.setVisible(room === "gallery");

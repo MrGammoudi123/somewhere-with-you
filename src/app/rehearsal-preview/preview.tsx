@@ -13,6 +13,7 @@ import { DEMO, DemoServer, type DemoPress, type DemoWindow } from "@/lib/demo-re
 
 const points = {
   gallery: SHOP_DEMO_SPAWN.guest,
+  study: ROOMS.gallery.seats[0].stand,
   island: { x: 440, y: 470 },
   cafe: { x: ROOMS["cafe-in"].x + 126, y: 122 },
   garden: { x: 240, y: 170 },
@@ -34,7 +35,7 @@ function kept(patch: Partial<Record<(typeof KEPT)[number], string>> = {}) {
 }
 const night = (p: Place) => {
   const time = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("time");
-  const hour = time && time in HOURS ? HOURS[time as keyof typeof HOURS] : p === "midnight" || p === "pier" || p === "gallery" ? 22 : null;
+  const hour = time && time in HOURS ? HOURS[time as keyof typeof HOURS] : p === "midnight" || p === "pier" || (p === "gallery" || p === "study") ? 22 : null;
   return (hour === null ? "" : `&hour=${hour}`) + kept();
 };
 const press = (detail: DemoPress) => window.dispatchEvent(new CustomEvent("swy-demo-partner", { detail }));
@@ -118,7 +119,7 @@ function ReviewPanel({ place, role }: { place: Place; role: "host" | "guest" }) 
       <nav className="mt-1 flex flex-wrap gap-1">
         {(Object.keys(points) as Place[]).map((p) => (
           <a key={p} className={`${B} grid place-items-center ${place === p ? "bg-[#d99a45] font-bold text-[#2a1a0c]" : ""}`} href={`?as=${role}&place=${p}${night(p)}`}>
-            {T.bookshop.places[p]}
+            {p === "study" ? "Study corner" : T.bookshop.places[p]}
           </a>
         ))}
       </nav>
@@ -176,6 +177,7 @@ export default function RehearsalPreview() {
   const mate = role === "host" ? ("guest" as const) : ("host" as const);
   const pos = place === "gallery"
     ? SHOP_DEMO_SPAWN[role]
+    : place === "study" ? { ...ROOMS.gallery.seats[role === "host" ? 0 : 1].stand, dir: "up" as const }
     : { ...(role === "guest" ? nearestFree({ x: points[place].x + 28, y: points[place].y + 2 }) : points[place]), dir: place === "cinema" ? ("up" as const) : ("down" as const) };
 
   const info: Info = {
