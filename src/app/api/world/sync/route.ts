@@ -16,6 +16,7 @@ import { galleryUnlocked, midnightState } from "@/lib/midnight-server";
 import { isStaged, REACTION_KEY, readReaction, viewReaction } from "@/lib/reactions";
 import { tendReactionRow } from "@/lib/reactions-server";
 import { crossSite, refused } from "@/lib/guard";
+import { m012Sync } from "@/m012/server";
 import { DIRS, EMOTES, HEARTBEAT_MS, OWNER_KEYS, PARTNER_TIMEOUT_MS, POSES, ZONE_IDS } from "@/lib/world";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +39,8 @@ type Body = {
   rid?: string;
   /** Bookshop revision the client already holds. */
   brev?: number;
+  /** M012 revision the client already holds. */
+  m012?: number;
   /** This browser tab, and whether it is asking to be the one that drives the avatar. */
   tab?: string;
   claim?: boolean;
@@ -158,6 +161,7 @@ export async function POST(req: Request) {
     messages: msgRows.map((m) => ({ id: m.id, mine: m.playerId === me.id, text: m.text, at: m.createdAt.getTime() })),
     interactions: [], // a tab from before M007.4 may still be open; it has nothing to do here
     midnight: midnightState(req, rows),
+    ...(await m012Sync(req, rows, mine, { online: true, zone: set.zone }, partnerOut, b.m012, bookshop)),
     rev,
     ...(b.rev === rev ? {} : { world: viewFor(readWorld(rows), me.role as Role) }),
     ...(b.crev === cinema.rev && b.cid === cinema.id ? {} : { cinema: viewCinema(cinema) }),

@@ -75,7 +75,7 @@ try {
   await db.query("insert into presence(player_id,x,y,dir) values(17,472,150,'up'),(29,488,150,'up')");
   await db.query("insert into world_state(key,value) values('existing-progress','{\"tree\":3}')");
   await db.query("insert into journal_entries(author_id,title,body) values(29,'Prior memory','Kept intact')");
-  const before=(await db.query("select * from world_state where key not like 'm0072:%' and key not like 'm008:%' order by key")).rows;
+  const before=(await db.query("select * from world_state where key not like 'm0072:%' and key not like 'm008:%' and key not like 'm012:%' order by key")).rows;
   await launch(true);
   assert.equal((await fetch(base+"/api/world/midnight")).status,401);
   browser=await chromium.launch({headless:true, executablePath:process.env.SWY_CHROMIUM_PATH||undefined,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
@@ -178,7 +178,7 @@ try {
   await moveTo(hp,h,"x",1160);await moveTo(late,g,"x",1114);
   assert((await late.getByLabel(T.library.controls).boundingBox()).width<=390);
   if(process.env.SWY_SCREENSHOT_DIR){await hp.screenshot({path:process.env.SWY_SCREENSHOT_DIR+"/gallery.png"});await late.screenshot({path:process.env.SWY_SCREENSHOT_DIR+"/gallery-mobile.png"});}
-  assert.deepEqual((await db.query("select * from world_state where key not like 'm0072:%' and key not like 'm008:%' order by key")).rows,before);
+  assert.deepEqual((await db.query("select * from world_state where key not like 'm0072:%' and key not like 'm008:%' and key not like 'm012:%' order by key")).rows,before);
   assert.equal((await db.query("select count(*)::int as n from journal_entries")).rows[0].n,2);
   pass("local finale replay does not interrupt Guest card or movement; mobile controls fit; journal and world_state retained");
   await browser.close();browser=undefined;await shutdown();

@@ -9,6 +9,8 @@ import css from "./darna.module.css";
 import type { Director, Wish } from "./director";
 import type { BedStage } from "./stage";
 
+/** On a narrow screen the strip sits above the game's own action button (fire, vase, door), never on it. */
+const RAISED = { bottom: "calc(16.5rem + env(safe-area-inset-bottom))" };
 const MORE: ActKind[] = ["forehead", "hands", "pillowtalk", "pillowfight", "hair", "goodnight", "morning", "private"];
 
 export default function Menu({ stage, director, bridge }: { stage: BedStage; director: Director; bridge: GameBridge }) {
@@ -65,7 +67,7 @@ export default function Menu({ stage, director, bridge }: { stage: BedStage; dir
 
   return (
     <div className={css.layer}>
-      <div className={`${css.menu} ${side ? css.side : css.sheet}`} style={place} data-testid="bed-menu" aria-label="Bed actions">
+      <div className={`${css.menu} ${side ? css.side : css.sheet}`} style={place ?? (bridge.hud.action ? RAISED : undefined)} data-testid="bed-menu" aria-label="Bed actions">
         {director.snap?.offline && <p className={css.title} role="status">Reconnecting…</p>}
         {walking ? <>
           <p className={css.title} role="status">Walking over…</p>

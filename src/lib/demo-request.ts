@@ -18,6 +18,8 @@ import { applyCinema, emptyCinema, parseEnvelope, viewCinema, type CinemaCommand
 import { MIDNIGHT_AT, REHEARSAL_MS, type MidnightState } from "./midnight";
 import { applyReaction, duetTime, emptyReaction, isLive, parseReaction, partOf, tendReaction, viewReaction, type Body, type ReactionCommand } from "./reactions";
 import { PARTNER_TIMEOUT_MS } from "./world";
+import { apply as applyM012, emptyLive, observe, type Cmd } from "@/m012/state";
+import { checkPhoto, PHOTO_LIMIT } from "@/m012/photo-rules";
 
 export const DEMO: Record<Role, { name: string; appearance: Appearance }> = {
   host: { name: "Iheb", appearance: { skin: "#f0c39a", hair: "#3b2a2a", hairStyle: "short", outfit: "#4f7cd9" } },
@@ -43,6 +45,9 @@ export class DemoServer {
   private screen: CinemaState = emptyCinema();
   private shop: BookshopState = emptyBookshop(Date.now());
   private reaction = emptyReaction();
+  private m012 = emptyLive(Date.now());
+  private notes = new Map<string, string>();
+  private photos = new Map<string, { image: string; caption: string; by: Role; at: number }>();
   private who: Record<Role, Walker> = {
     host: walker(SHOP_DEMO_SPAWN.host.x, SHOP_DEMO_SPAWN.host.y),
     guest: walker(SHOP_DEMO_SPAWN.guest.x, SHOP_DEMO_SPAWN.guest.y),
@@ -210,7 +215,45 @@ export class DemoServer {
   async request(role: Role, path: string, init?: RequestInit): Promise<Response> {
     if (Date.now() < this.offlineUntil) throw new TypeError("review: connection dropped");
     const now = Date.now(), body = typeof init?.body === "string" ? JSON.parse(init.body) : {}, method = init?.method ?? "GET", me = this.who[role], mate = this.who[other(role)];
-    switch (path) {
+    const url = new URL(path, "https://preview.invalid");
+    const eligible = this.eventAt !== null && now >= this.eventAt;
+    const online = now - mate.seen < PARTNER_TIMEOUT_MS;
+    switch (url.pathname) {
+      case "/api/world/m012": {
+        if (method === "GET") {
+          if (url.searchParams.get("part") === "lines") return json({ lines: { flower: "A little thing (demo).", answer: "Always (demo).", sunrise: eligible ? "Good morning (demo)." : "" } });
+          if (url.searchParams.get("part") === "note") {
+            const id = url.searchParams.get("id") || "", gift = this.m012.gifts.find((g) => g.id === id);
+            return gift && (gift.from === role || gift.collected !== null) ? json({note: this.notes.get(id) ?? ""}) : json({code:"locked"},403);
+          }
+          return json({state:this.m012});
+        }
+        const note = typeof body.note === "string" ? body.note.trim().slice(0,160) : "";
+        const cmd = body.type === "gift" ? { ...body, noted: !!note } : body;
+        const out = applyM012(this.m012, cmd as Cmd, role, { now, eligible, me: {...me, online:true}, partner: {...mate, zone: this.duo ? mate.zone : me.zone, online} });
+        if (!out.ok) return json({code:out.code},409);
+        this.m012 = out.state;
+        if (out.event !== "duplicate" && body.type === "gift" && note) this.notes.set(body.id,note);
+        for (const id of out.removed) this.notes.delete(id);
+        return json({ok:true,event:out.event,state:out.state,awayMs:out.awayMs});
+      }
+      case "/api/world/m012/photos": {
+        const id = url.searchParams.get("id") || "";
+        if (method === "DELETE") {
+          if (this.photos.get(id)?.by !== role) return json({code:"notyours"},403);
+          this.photos.delete(id);return json({ok:true});
+        }
+        if (method === "POST") {
+          const checked = checkPhoto(body);
+          if (!checked.ok) return json({code:checked.code},400);
+          if (this.photos.has(checked.id)) return json({ok:true,event:"duplicate"});
+          if (this.photos.size >= PHOTO_LIMIT) return json({code:"full"},409);
+          this.photos.set(checked.id,{ image:checked.image, caption:checked.caption, by:role, at:now });
+          return json({ok:true});
+        }
+        if (id) return this.photos.has(id) ? json(this.photos.get(id)) : json({code:"missing"},404);
+        return json({limit:PHOTO_LIMIT,photos:[...this.photos.entries()].map(([id,{caption,by,at}])=>({id,caption,by,at})).sort((a,b)=>b.at-a.at)});
+      }
       case "/api/auth/login": return String(body.code ?? "").trim().length >= 4 ? json({ ok: true }) : json({ error: T.err.badCode }, 401);
       case "/api/auth/logout": return json({ ok: true });
       case "/api/me": return json({ ok: true });
@@ -232,7 +275,14 @@ export class DemoServer {
         const online = now - mate.seen < PARTNER_TIMEOUT_MS;
         this.reaction = tendReaction(this.reaction, { now, online: { [role]: true, [other(role)]: online } as Record<Role, boolean> }).state;
         const partner: PartnerState = { ...DEMO[other(role)], online, x: mate.x, y: mate.y, dir: mate.dir, moving: mate.moving, pose: mate.pose, zone: this.duo ? mate.zone : me.zone, emote: mate.emote, emoteAt: mate.emoteAt };
+        const pair = <T,>(a: T, b: T) => ({ [role]: a, [other(role)]: b }) as Record<Role,T>;
+        this.m012 = observe(this.m012, {now, eligible, eventAt:this.eventAt, online:pair(true,online), zone:pair(me.zone,partner.zone),
+          lanterns:{host:null,guest:null}, treePlantedAt:this.world.garden.plantedAt, served:this.world.cafe.served,
+          dancingSince:this.reaction.duet?.kind === "dance" ? this.reaction.duet.startAt : null,
+          filmSince:this.screen.show && this.screen.playing ? this.screen.startedAt : null,
+          saleAt:this.shop.lastEvent?.kind === "cash" ? this.shop.lastEvent.at : null},role) ?? this.m012;
         return json({
+          ...(body.m012 === this.m012.rev ? {} : {m012:this.m012}),
           t: now, t1: now, t2: now, partner, messages: this.chat.filter((m) => m.id > (body.sinceMsg ?? 0)).map((m) => ({ id: m.id, text: m.text, at: m.at, mine: m.by === role })), interactions: [], midnight: this.midnight(), rev: this.rev,
           ...(body.rev === this.rev ? {} : { world: viewFor(this.world, role) }),
           ...(body.crev === this.screen.rev && body.cid === this.screen.id ? {} : { cinema: viewCinema(this.screen) }),

@@ -3,11 +3,12 @@ import { db } from "@/db";
 import { worldState } from "@/db/schema";
 import { KEYS, WORLD_KEYS } from "./activities";
 import { CINEMA_KEY } from "./cinema";
+import { LIVE_KEY } from "@/m012/state";
 import { LANTERN_KEYS } from "./midnight-server";
 import { REACTION_KEY } from "./reactions";
 import { OWNER_KEYS } from "./world";
 
-export const SYNC_KEYS = [...WORLD_KEYS.map((k) => KEYS[k]), LANTERN_KEYS.host, LANTERN_KEYS.guest, CINEMA_KEY, REACTION_KEY, OWNER_KEYS.host, OWNER_KEYS.guest];
+export const SYNC_KEYS = [...WORLD_KEYS.map((k) => KEYS[k]), LANTERN_KEYS.host, LANTERN_KEYS.guest, CINEMA_KEY, REACTION_KEY, OWNER_KEYS.host, OWNER_KEYS.guest, LIVE_KEY];
 export type StateRow = { key: string; value: unknown; updatedAt: Date };
 
 /** The handful of small rows both clients follow. Private photos and letters are never part of it. */
@@ -16,7 +17,7 @@ export const syncRows = (): Promise<StateRow[]> => db.select().from(worldState).
 /** Changes whenever any row is added or updated, so an unchanged world costs no bandwidth.
  *  The cinema and the reactions have their own revisions and are left out. */
 export const revision = (rows: StateRow[]) => {
-  const shared = rows.filter((r) => r.key !== CINEMA_KEY && r.key !== REACTION_KEY && r.key !== OWNER_KEYS.host && r.key !== OWNER_KEYS.guest);
+  const shared = rows.filter((r) => r.key !== CINEMA_KEY && r.key !== REACTION_KEY && r.key !== LIVE_KEY && r.key !== OWNER_KEYS.host && r.key !== OWNER_KEYS.guest);
   return shared.reduce((n, r) => n + r.updatedAt.getTime(), shared.length);
 };
 

@@ -7,6 +7,17 @@
 
 # Changelog
 
+## M012 — The Little Things We Remember (candidate, not released)
+
+- **Our Story**: illustrated scrapbook with relationship-inspired pages, server-recorded island moments and photographs.
+- **The flower and the butterfly**: a garden corner that answers to each of them, with a shared, skippable moment.
+- **The first morning of 2027**: a replayable sunrise on Midnight Hill, only after the server confirms the New Year.
+- **Little acts of care**: coffee, pizza or a note left on the Darna table, found later; welcome home.
+- **Study corner** with a server-anchored timer and a quiet, battery-saving mode.
+- **In-game camera**: canvas only, speech bubbles removed, local download, 24-photo private album.
+- **Fixed** (from M010): on narrow phones the bed menu covered the fireplace and other action buttons.
+- No schema change, new dependency or new polling. Set `SWY_M012_PRIVATE_LINES`. See [docs/M012.md](docs/M012.md).
+
 ## M007.4 — Advanced Multiplayer Reactions (23 December 2026, awaiting approval)
 
 ### Added

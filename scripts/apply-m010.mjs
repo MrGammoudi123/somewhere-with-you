@@ -7,6 +7,7 @@
  * If the expected export is not found, the build stops instead of shipping half a feature.
  */
 import "./apply-m011.mjs"; // M011 hooks; runs first, also after the authenticated restore
+import "./apply-m012.mjs"; // M012 hooks; after M011, also after the authenticated restore
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const FILE = process.env.SWY_M010_TARGET ?? "src/game/createGame.ts";

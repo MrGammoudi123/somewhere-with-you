@@ -24,6 +24,7 @@ import Icon, { type IconName } from "./Icon";
 import Journal from "./Journal";
 import { FrameCard, Surprise } from "./Memories";
 import Midnight from "./Midnight";
+import M012 from "@/m012/M012";
 import Relationship from "./Relationship";
 import { AskCard, NowPlaying, ReactionTray, SadNudge, WaitCard } from "./Reactions";
 
@@ -207,6 +208,8 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
       const [{ createGame }] = await Promise.all([import("@/game/createGame"), Promise.race([fonts, new Promise((r) => setTimeout(r, 1500))])]);
       if (disposed || !host.current) return;
       game = createGame(host.current, b);
+      const running = game as import("phaser").Game;
+      void import("@/m012/stage").then((m) => { if (!disposed) m.attachM012(running, b); });
       n.start();
       setEngine({ bridge: b, net: n });
     })();
@@ -411,6 +414,7 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
   return (
     <div className={`fixed inset-0 overflow-hidden bg-[#14122a] ${inCinema ? "in-cinema" : ""}`} data-expanded={expanded || undefined} data-bare={bare || undefined}>
       <div ref={host} className="absolute inset-0" />
+      {engine && <M012 bridge={engine.bridge} net={engine.net} role={role} names={names} say={say} hidden={!!panel || inCinema || tray || menu || !!hud.playing} />}
       {inCinema && engine && (
         <Cinema bridge={engine.bridge} net={engine.net} mate={mate} slot={slot} covered={!!panel || menu || !!ask || tray} expanded={expanded} onExpand={setExpanded}
           onFilms={() => setPanel("films")} say={say} ticker={ticker} />

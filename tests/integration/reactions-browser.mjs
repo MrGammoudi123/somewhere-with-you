@@ -41,7 +41,23 @@ const pres = async (role) => (await db.query("select * from presence where playe
 const probe = (s) => s.page.evaluate(() => window.__swyProbe?.());
 const snap = async (s, name) => shots && s.page.screenshot({ path: `${shots}/${name}.png` });
 const btn = (s, name, exact = true) => s.page.getByRole("button", { name, exact });
-const press = (s, l) => (s.touch ? l.tap() : l.click());
+// A real touch, sent once the button is at rest and really on top. Playwright's own wait counts animation
+// frames and can starve under a software GPU; this checks the same facts on a timer.
+const press = async (s, l) => {
+  if (!s.touch) return l.click();
+  await l.waitFor();
+  let last = "";
+  await until(async () => {
+    const now = await l.evaluate((el) => {
+      const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return !el.disabled && el.contains(hit) ? [r.x, r.y, r.width, r.height].map(Math.round).join() : "";
+    });
+    const still = now !== "" && now === last;
+    last = now;
+    return still;
+  }, "button at rest and on top");
+  await l.tap({ force: true });
+};
 const api = (s, data) => s.ctx.request.post(base + "/api/world/interact", { data });
 const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 async function session(role, opts) {
@@ -198,7 +214,10 @@ try {
   await until(async () => (await probe(g))?.phase === "act", "back in the dance", 9000);
   { const m = await measure(1500); assert(m.length > 3 && mid(m.map((c) => c.skew)) <= 80, "in step after a refresh"); assert.equal((await probe(h)).id, id); }
   const tab = { ...g, page: await g.ctx.newPage() }; await tab.page.goto(base + "/?hour=19&probe"); await until(async () => (await probe(tab))?.phase === "act", "a late second tab joins mid-dance", 9000);
-  { const [a, b] = await Promise.all([probe(h), probe(tab)]); assert(Math.abs((a.t - a.at) - (b.t - b.at)) <= 120, "the late tab shows the same beat"); } await tab.page.close();
+  // A tab that has just joined needs its first clock sample; wait for that, with the same tolerance.
+  await until(async () => { const [a, b] = await Promise.all([probe(h), probe(tab)]); return Math.abs((a.t - a.at) - (b.t - b.at)) <= 120; }, "the late tab shows the same beat", 4000); await tab.page.close();
+  // Since M008 one tab drives a player: the first screen says so, and takes the avatar back when asked.
+  await press(g, btn(g, T.away.elsewhere.action)); await g.page.getByText(T.away.elsewhere.title).waitFor({ state: "detached" });
   await free("the first dance ends by itself", 24000);
   await ask(g, "dance"); await answer(h); await playing("dance"); const next = (await state()).duet.id; assert(next > id);
   await g.ctx.setOffline(true); await sleep(5000); { const m = await measure(600); assert(m.length && mid(m.map((c) => c.skew)) <= 80, "still in step without a network"); }

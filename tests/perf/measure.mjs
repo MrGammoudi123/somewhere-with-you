@@ -45,15 +45,20 @@ for (const role of ["host", "guest"]) {
   players.push(page);
 }
 await sleep(3000);
-const read = () => JSON.parse(readFileSync(file, "utf8"));
+// Table scans and changed rows as PostgreSQL itself counts them: independent of how the server loads its driver.
+const read = async () => {
+  const s = JSON.parse(readFileSync(file, "utf8"));
+  const t = (await db.query("select coalesce(sum(seq_scan + coalesce(idx_scan,0)),0)::int as scans, coalesce(sum(n_tup_ins + n_tup_upd + n_tup_del),0)::int as changed from pg_stat_all_tables where schemaname = $1", [schema])).rows[0];
+  return { ...s, reads: t.scans, writes: t.changed };
+};
 const results = {};
 async function phase(name, seconds, during) {
-  await sleep(700); const a = read(), t = performance.now();
+  await sleep(700); const a = await read(), t = performance.now();
   if (during) await during(seconds); else await sleep(seconds * 1000);
-  await sleep(700); const b = read(), h = 3600 / ((performance.now() - t - 700) / 1000);
+  await sleep(700); const b = await read(), h = 3600 / ((performance.now() - t - 700) / 1000);
   const d = (k) => b[k] - a[k];
-  results[name] = { seconds, apiPerHour: Math.round(d("api") * h), dbReadsPerHour: Math.round(d("reads") * h), dbWritesPerHour: Math.round((d("writes")) * h),
-    avgMs: d("api") ? +(d("ms") / d("api")).toFixed(1) : 0, respBytes: d("api") ? Math.round(d("out") / d("api")) : 0, dbBytesPerReq: d("api") ? Math.round(d("dbBytes") / d("api")) : 0 };
+  results[name] = { seconds, apiPerHour: Math.round(d("api") * h), tableScansPerHour: Math.round(d("reads") * h), rowsChangedPerHour: Math.round((d("writes")) * h),
+    avgMs: d("api") ? +(d("ms") / d("api")).toFixed(1) : 0, respBytes: d("api") ? Math.round(d("out") / d("api")) : 0 };
   console.log(label, name, JSON.stringify(results[name]));
 }
 await phase("moving-together", 30, async (s) => {

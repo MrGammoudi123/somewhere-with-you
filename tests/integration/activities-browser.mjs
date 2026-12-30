@@ -57,6 +57,25 @@ async function at(s, x, y, dir = "down") {
   await s.page.locator("canvas").first().waitFor();
   await until(async () => Date.now() - (await pres(s.role)).updated_at.getTime() < 1500, s.role + " online");
 }
+/**
+ * Playwright's own "stable" wait counts animation frames and can starve under a software GPU.
+ * The same facts are checked here on a timer (not moving, and really the thing under the finger),
+ * then a real touch is sent at that place.
+ */
+async function tapSettled(s, locator) {
+  await locator.waitFor();
+  let last = "";
+  await until(async () => {
+    const now = await locator.evaluate((el) => {
+      const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return !el.disabled && el.contains(hit) ? [r.x, r.y, r.width, r.height].map(Math.round).join() : "";
+    });
+    const still = now !== "" && now === last;
+    last = now;
+    return still;
+  }, "button at rest and on top");
+  await locator.tap({ force: true });
+}
 const both = (h, g, hx, gx) => Promise.all([at(h, ...hx), at(g, ...gx)]);
 const consent = async (from, to, kind, accept = true) => {
   await btn(from, T.react.open).click(); // M007.4: every reaction lives in one menu
@@ -194,7 +213,7 @@ try {
   await btn(h, T.home.decor, false).click(); await btn(h, T.home.options.rug[2]).click(); await btn(h, T.home.options.sofa[1]).click();
   await until(async () => (await row("home")).rug === 2 && (await row("home")).sofa === 1, "decor saved");
   await h.page.keyboard.press("Escape");
-  await at(g, HX + 144, 90, "up"); await btn(g, T.home.fireOff, false).tap(); await until(async () => (await row("home")).fire === false, "fire out"); await btn(g, T.home.fireOn, false).tap();
+  await at(g, HX + 144, 90, "up"); await tapSettled(g, btn(g, T.home.fireOff, false)); await until(async () => (await row("home")).fire === false, "fire out"); await tapSettled(g, btn(g, T.home.fireOn, false));
   await until(async () => (await row("home")).fire === true, "fire back"); await sleep(400); await snap(h, "home");
   pass("home: decoration and fireplace are shared and persistent");
 

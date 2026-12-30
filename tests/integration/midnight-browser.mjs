@@ -75,7 +75,7 @@ try {
   await db.query("insert into presence(player_id,x,y,dir) values(17,472,600,'up'),(29,488,608,'up')");
   await db.query("insert into world_state(key,value) values('existing-progress','{\"tree\":3}')");
   await db.query("insert into journal_entries(author_id,title,body) values(29,'Prior memory','Kept intact')");
-  const before=(await db.query("select * from world_state where key not like 'm0072:%' and key not like 'm008:%' order by key")).rows;
+  const before=(await db.query("select * from world_state where key not like 'm0072:%' and key not like 'm008:%' and key not like 'm012:%' order by key")).rows;
   await launch(true);
   assert.equal((await fetch(base+"/api/world/midnight")).status,401);
   browser=await chromium.launch({headless:true, executablePath:process.env.SWY_CHROMIUM_PATH||undefined,args:["--no-sandbox","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"]});
@@ -92,8 +92,10 @@ try {
   pass("independent authenticated browser sessions; unauthorized and guest-start rejected");
   // First prove normal movement and Journal using actual UI, before triggering the clock.
   const old=(await pos(h)).y;
-  await hp.bringToFront();await hp.keyboard.down("ArrowUp");await sleep(350);await hp.keyboard.up("ArrowUp");
-  await waitFor(async()=> (await pos(h)).y<old-8,"host keyboard movement");
+  await hp.bringToFront();await hp.locator("canvas").first().waitFor();
+  // A fixed short press can fall between two frames of a slow renderer: hold until the server has seen the walk.
+  await hp.keyboard.down("ArrowUp");
+  try { await waitFor(async()=> (await pos(h)).y<old-8,"host keyboard movement"); } finally { await hp.keyboard.up("ArrowUp"); }
   const seen=await gp.waitForResponse(r=>r.url().endsWith("/api/world/sync")&&r.ok(),{timeout:10000});
   assert.equal((await seen.json()).partner.name,"Test Host");
   await hp.getByRole("button",{name:T.menu.label}).click();await hp.getByRole("button",{name:T.menu.journal}).click();
@@ -135,7 +137,7 @@ try {
   await waitFor(async()=> (await gp.getByRole("dialog").getAttribute("data-phase"))==="quiet","local replay");
   assert.equal(await hp.getByRole("dialog",{name:T.midnight.dialog}).count(),0);
   assert.equal((await state(g)).eventAt,at);
-  assert.deepEqual((await db.query("select * from world_state where key not like 'm0072:%' and key not like 'm008:%' order by key")).rows,before);
+  assert.deepEqual((await db.query("select * from world_state where key not like 'm0072:%' and key not like 'm008:%' and key not like 'm012:%' order by key")).rows,before);
   assert.equal((await db.query("select count(*)::int as n from journal_entries")).rows[0].n,2);
   pass("late refresh shows memory; replay is local only; no rehearsal world-state writes; journal retained");
   await browser.close();browser=undefined;await shutdown();
