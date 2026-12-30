@@ -1,8 +1,10 @@
+import { graphics } from "@/m010/island/lite";
+import { getPrefs } from "@/lib/prefs";
 import Phaser from "phaser";
 import { canvas, dither } from "./pixels";
 import type { Light } from "./interiors";
 
-const COLORS: Record<Light["c"], [number, number, number]> = { warm: [255, 190, 118], cool: [120, 150, 235], fire: [255, 146, 82] };
+const COLORS: Record<Light["c"], [number, number, number]> = { warm: [255, 184, 110], cool: [128, 170, 244], fire: [255, 146, 82] };
 const SIZE = 64;
 const SCALE = 2; // one light texel covers 2×2 native pixels: soft, but still pixel art
 
@@ -43,8 +45,10 @@ export class LightMap {
     const key = `${w}x${h}`;
     if (key !== this.last) { this.drawn.t = -1e9; this.last = key; this.tex.setSize(w, h); this.img.setTexture("lightmap").setOrigin(0).setScale(SCALE); }
     const x0 = Math.floor(view.x / SCALE) * SCALE - SCALE, y0 = Math.floor(view.y / SCALE) * SCALE - SCALE;
-    // Flame flicker does not need 60 uploads a second: repaint when the view moves, else about 30 times.
-    if (key === this.last && x0 === this.drawn.x && y0 === this.drawn.y && t - this.drawn.t < 32) return;
+    // Keep moving edges aligned. Idle uploads are independent of the simulation clock.
+    const quality = graphics(), steady = getPrefs().calm || quality === "Low";
+    const interval = steady ? 100 : quality === "Balanced" ? 48 : 32;
+    if (key === this.last && x0 === this.drawn.x && y0 === this.drawn.y && t - this.drawn.t < interval) return;
     this.drawn = { x: x0, y: y0, t };
     const c = this.tex.context;
     c.imageSmoothingEnabled = false;
@@ -54,7 +58,7 @@ export class LightMap {
     c.fillRect(0, 0, w, h);
     c.globalCompositeOperation = "lighter";
     for (const l of lights) {
-      const f = l.flicker ? 1 + (Math.sin(t / 90 + l.x) * 0.04 + Math.sin(t / 37 + l.y) * 0.03) * l.flicker : 1;
+      const f = !steady && l.flicker ? 1 + (Math.sin(t / 90 + l.x) * 0.04 + Math.sin(t / 37 + l.y) * 0.03) * l.flicker : 1;
       const r = (l.r * f) / SCALE, x = (l.x - x0) / SCALE, y = (l.y - y0) / SCALE;
       if (x < -r || y < -r || x > w + r || y > h + r) continue;
       c.globalAlpha = Math.min(1, (l.a ?? 0.8) * power);

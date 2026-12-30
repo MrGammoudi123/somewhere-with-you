@@ -448,7 +448,7 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
           {zoneInfo && !expanded && !(inCinema && showing) && !inLibrary && <div key={zone!.n} className={`zone-banner panel px-3 py-1.5 ${inCinema ? "mt-10" : ""}`}><p className="pixel-font text-base leading-tight text-[#ffe0a0]">{zoneInfo.name}</p><p lang="aeb-Latn" className="text-xs text-[#ffeedd]/85">{zoneInfo.blurb}</p></div>}
         </div>
         {inLibrary && shopView && (
-          <button className="btn btn-sm pointer-events-auto" onClick={() => setPanel("shop")} aria-haspopup="dialog">Shop · {formatDT(shopView.cash)}</button>
+          <button className="btn btn-sm pointer-events-auto" onClick={() => setPanel("shop")} aria-haspopup="dialog">{T.shopCash(formatDT(shopView.cash))}</button>
         )}
         <div className="pointer-events-auto relative flex shrink-0 items-center gap-1">
           <div className="chip flex min-h-9 items-center gap-2 px-2.5 text-xs font-bold" role="status">
@@ -474,7 +474,7 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
       </div>
 
       {panel === "shop" && shopView && (
-        <Modal title="Bookshop" onClose={() => setPanel(null)}>
+        <Modal title={T.shopTitle} onClose={() => setPanel(null)}>
           <BookshopHud view={shopView} role={role} net={net} say={say} onOpenUpgrades={() => setPanel("upgrades")} />
         </Modal>
       )}

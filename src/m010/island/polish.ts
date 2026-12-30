@@ -72,7 +72,6 @@ export class IslandPolish {
   private jumpFrom = { x: -99, y: -99 };
   private flightAt = 5000;
   private flight = { y: 0, dir: 1 };
-  private room: string | null | undefined;
   private t = 0;
   private slow = 0;
   private lastCheck = 0;
@@ -112,12 +111,12 @@ export class IslandPolish {
   }
 
   update(delta: number) {
+    if (document.hidden) return;
     const b = this.bridge, dt = Math.min(delta, 50) / 1000;
     this.t += delta;
     const t = this.t, cam = this.scene.cameras.main, view = cam.worldView;
     const room = roomAt(b.local)?.id ?? null;
-    if (this.room !== undefined && room !== this.room) cam.fadeIn(320, 14, 10, 32);
-    this.room = room;
+    // WorldScene owns the room fade so a second tween cannot restart it.
     this.watchFrames();
 
     const clock = new Date();
@@ -140,7 +139,7 @@ export class IslandPolish {
     // water: sun glints by day, moonlight by night
     for (let i = 0; i < this.glints.length; i++) {
       const g = this.glints[i];
-      if (!outside || !this.water.length || (!extras && i > 7)) { g.s.setVisible(false); continue; }
+      if (!outside || calm || !this.water.length || (!extras && i > 7)) { g.s.setVisible(false); continue; }
       if (t - g.born >= g.life) {
         g.born = t; g.life = 900 + Math.random() * 1600;
         // look for water on screen; give up quickly where there is none
@@ -156,13 +155,14 @@ export class IslandPolish {
     }
     for (let i = 0; i < this.streaks.length; i++) {
       const s = this.streaks[i];
-      s.setVisible(outside && night > 0.2).setAlpha(night * (0.45 + Math.sin(t / 380 + i * 2.1) * 0.18)).setFlipX(Math.sin(t / 520 + i) > 0).setDepth(9001);
+      s.setVisible(outside && !calm && night > 0.2).setAlpha(night * (0.45 + Math.sin(t / 380 + i * 2.1) * 0.18)).setFlipX(Math.sin(t / 520 + i) > 0).setDepth(9001);
     }
 
     // shadows of small clouds drifting over the island in daylight
     for (let i = 0; i < this.clouds.length; i++) {
       const s = this.clouds[i];
-      s.setVisible(outside && extras && night < 0.7).setAlpha(0.2 * (1 - night));
+      s.setVisible(outside && extras && night < 0.7).setAlpha(0.16 * (1 - night));
+      if (!s.visible) continue;
       s.x += dt * (5 + i * 1.6);
       // keep them around whoever is looking: one that has drifted past comes back from the other side
       if (s.x > view.right + 40 || s.x < view.x - 700 || s.y > view.bottom + 60 || s.y < view.y - 190)

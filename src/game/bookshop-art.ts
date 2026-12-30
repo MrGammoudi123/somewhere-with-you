@@ -634,7 +634,7 @@ export function makeBookshopArt(scene: Phaser.Scene) {
 
 /** Cozy twilight-amber lightmap tuned for Eya's Bookshop interior. */
 export const BOOKSHOP_LIGHT: { ambient: [number, number, number]; lights: Light[] } = {
-  ambient: [176, 146, 138],
+  ambient: [166, 140, 149],
   lights: [
     // Arched windows (soft moonlight)
     { x: GALLERY.x + 40, y: 24, r: 48, c: "cool", a: 0.48 },
@@ -651,7 +651,7 @@ export const BOOKSHOP_LIGHT: { ambient: [number, number, number]; lights: Light[
     { x: GALLERY.x + 136, y: 118, r: 78, c: "warm", a: 0.85 },
     { x: COUNTER_ANCHORS.register.x, y: COUNTER_ANCHORS.register.y, r: 86, c: "warm", a: 0.92 },
     // Reading nook warm pool
-    { x: GALLERY.x + 320, y: 184, r: 68, c: "warm", a: 0.78 },
+    { x: GALLERY.x + 311, y: 186, r: 84, c: "warm", a: 0.78 },
     // Entrance arch welcome glow
     { x: GALLERY.x + 184, y: 222, r: 56, c: "warm", a: 0.7 },
   ],

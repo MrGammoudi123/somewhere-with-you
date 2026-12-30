@@ -49,6 +49,7 @@ export const UI = {
   home: (who: string) => `${who} just got home.`,
   wave: "Wave",
   study: "Study corner",
+  sentInvite: "Invitation sent",
   together: "Study together",
   studySolo: "Study on my own",
   joinStudy: "Join session",

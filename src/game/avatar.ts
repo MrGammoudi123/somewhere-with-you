@@ -39,7 +39,7 @@ export class Avatar {
   private blinkSeed = Math.random() * 3000;
 
   constructor(private scene: Phaser.Scene, key: string, name: string, public x: number, public y: number, private mine: boolean, look: Appearance) {
-    this.shadow = scene.add.ellipse(x, y, 13, 5, 0x18142e, 0.3);
+    this.shadow = scene.add.ellipse(x, y, 14, 5, 0x211937, 0.36);
     this.sprite = scene.add.sprite(x, y, key, 0).setOrigin(0.5, 1);
     this.puppet = new Puppet(scene, `${key}-live`, look);
     this.label = scene.add.text(x, y, name, { fontFamily: FONT, fontSize: "10px", color: mine ? "#ffe9f1" : "#fff0c9", stroke: "#1b1534", strokeThickness: 2 }).setOrigin(0.5, 1).setResolution(5).setDepth(9500);

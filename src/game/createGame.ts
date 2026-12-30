@@ -9,6 +9,7 @@ import { FRAME_H, makeCharacterSheet } from "./character";
 import { lengthOf, solo, soloLength, SOLO_CUES, SOLOS, type Fx, type Solo } from "./choreography";
 import { BookshopStage } from "./bookshop-stage";
 import { Trail } from "./interp";
+import { graphics } from "@/m010/island/lite";
 import { getPrefs } from "@/lib/prefs";
 import { CinemaStage } from "./cinema-stage";
 import { linkTarget, shootingStar } from "./couple";
@@ -29,8 +30,8 @@ type RGB = [number, number, number];
 
 /** [hour, rgb] keyframes for the ambient light. Nights stay blue and readable, never black. */
 const SKY: [number, RGB][] = [
-  [0, [84, 92, 156]], [5, [88, 96, 160]], [6.5, [232, 178, 186]], [8, [255, 252, 246]], [10, [255, 255, 255]], [16.5, [255, 255, 255]],
-  [18, [255, 204, 160]], [19.2, [214, 146, 162]], [20.5, [124, 112, 178]], [21.5, [88, 96, 160]], [24, [84, 92, 156]],
+  [0, [88, 104, 166]], [5, [94, 109, 168]], [6.5, [232, 178, 186]], [8, [255, 252, 246]], [10, [255, 255, 255]], [16.5, [255, 255, 255]],
+  [18, [255, 204, 160]], [19.2, [214, 146, 162]], [20.5, [124, 112, 178]], [21.5, [94, 109, 168]], [24, [88, 104, 166]],
 ];
 function skyAt(hour: number): { c: RGB; night: number } {
   const i = Math.max(0, Math.min(SKY.length - 2, SKY.findIndex(([h], k) => hour >= h && hour <= (SKY[k + 1]?.[0] ?? 24))));
@@ -322,7 +323,7 @@ class WorldScene extends Phaser.Scene {
   private makeRoom(dt: number) {
     const cam = this.cameras.main, want = this.b.finaleOpen ? 0 : (this.b.sheet * 0.31) / cam.zoom;
     if (this.raised === want) return;
-    this.raised = Math.abs(want - this.raised) < 0.3 ? want : this.raised + (want - this.raised) * Math.min(1, dt * 7);
+    this.raised = Math.abs(want - this.raised) < 0.3 ? want : this.raised + (want - this.raised) * (1 - Math.exp(-7.5 * dt));
     if (!this.b.finaleOpen) cam.setFollowOffset(0, 10 - this.raised);
   }
   private cull(all = false) {
@@ -340,7 +341,7 @@ class WorldScene extends Phaser.Scene {
     this.room = roomAt({ x, y });
     this.b.local = { x, y, dir, moving: false, pose: "none", zone: this.zoneNow() };
     this.me.render(`${dir}-idle0`, "none", dir, 0, 0, false);
-    if (before !== this.room) { this.frameCamera(); this.cameras.main.fadeIn(280, 20, 18, 42); }
+    if (before !== this.room) { this.frameCamera(); if (!getPrefs().calm) this.cameras.main.fadeIn(240, 20, 18, 42); }
     this.lastZone = this.b.local.zone;
     this.b.onZone(this.lastZone);
     this.b.wake();
@@ -518,7 +519,7 @@ class WorldScene extends Phaser.Scene {
     if (!walk.pts.length) { this.walk = null; this.moving = false; this.sitOn(walk.seat); }
   }
   /** Once seated, a narrow screen settles on the film instead of following the player. */
-  private cinemaCamera() {
+  private cinemaCamera(dt: number) {
     if (this.room?.id !== "cinema-in") return;
     const cam = this.cameras.main, r = this.room, want = this.settled && cam.width / cam.zoom < r.w + 12;
     if (want !== this.centred) {
@@ -526,7 +527,7 @@ class WorldScene extends Phaser.Scene {
       const x = cam.scrollX;
       if (want) cam.stopFollow(); else { cam.startFollow(this.me.sprite, true, 0.12, 0.12, 0, 10); cam.scrollX = x; }
     }
-    if (want) cam.scrollX += (r.x + CINEMA_SCREEN.x + CINEMA_SCREEN.w / 2 - cam.width / 2 - cam.scrollX) * 0.1;
+    if (want) cam.scrollX += (r.x + CINEMA_SCREEN.x + CINEMA_SCREEN.w / 2 - cam.width / 2 - cam.scrollX) * (1 - Math.exp(-6.32 * dt));
   }
   /** Where the in-world screen is on the page, so the video can be laid exactly over it. */
   private publishScreen() {
@@ -758,8 +759,8 @@ class WorldScene extends Phaser.Scene {
     const star = this.room?.id === "vista" ? shootingStar(b.serverNow()) : null;
     b.hud = { action: actionAt(this.me), near: sameRoom && gap <= 56, sitting: this.pose === "sit", bothSitting, linked, playing: staged ? shot.duet.kind : null, canSit: this.pose === "none" && !!seatNear(this.me, p?.online && p.pose === "sit" ? p : null, 40), star: star?.recent ? star.id : 0 } satisfies HudState;
 
-    this.environment(time, delta, dt, bothSitting, star);
-    this.cinemaCamera();
+    if (!document.hidden) this.environment(time, delta, dt, bothSitting, star);
+    this.cinemaCamera(dt);
   }
 
   /** `seen`: how far to the side the other screen says the follower is. */
@@ -866,27 +867,39 @@ class WorldScene extends Phaser.Scene {
     if (room?.id === "vista") return this.nightSky(time, delta, bothSitting, star);
     if (room) return;
 
+    const quality = graphics(), calm = getPrefs().calm;
+    const stride = calm || quality === "Low" ? 3 : quality === "Balanced" ? 2 : 1;
     for (const h of this.halos) h.setAlpha(night * 0.55);
     this.marquee.forEach((s, i) => s.setVisible(!!b.cinema.view?.show && (Math.floor(time / 240) + (i >> 1)) % 2 === 0).setTint(i % 4 < 2 ? 0xfff6cf : 0xffb84f));
-    const calm = getPrefs().calm;
     for (let i = 0; i < this.fireflies.length; i++) {
       const f = this.fireflies[i];
-      f.s.setVisible(!calm || i % 3 === 0);
+      const visible = night > 0 && i % stride === 0 && f.ox > view.left - 16 && f.ox < view.right + 16 && f.oy > view.top - 10 && f.oy < view.bottom + 10;
+      f.s.setVisible(visible);
+      if (!visible) continue;
       f.p += dt;
       f.s.setPosition(Math.round(f.ox + Math.sin(f.p * 0.7) * 13), Math.round(f.oy + Math.cos(f.p * 0.9) * 8)).setAlpha(night * Math.max(0, Math.sin(f.p * 1.5)) * 0.95);
     }
-    for (const q of this.glints) { q.p += dt; q.s.setAlpha(night * (0.25 + 0.5 * Math.abs(Math.sin(q.p * 1.7)))).setX(q.ox + Math.round(Math.sin(q.p * 2) * 1.5)); }
+    // Reflections share a rippling waterline, broken into short pixel bands.
+    for (const q of this.glints) {
+      const visible = night > 0 && q.ox >= view.left - 8 && q.ox <= view.right + 8 && q.oy >= view.top - 4 && q.oy <= view.bottom + 4;
+      q.s.setVisible(visible);
+      if (!visible) continue;
+      const ripple = calm ? 0 : Math.sin(time / 690 + q.oy * 0.16 + q.p);
+      q.s.setAlpha(night * (0.46 + ripple * 0.21)).setScale(ripple > 0.55 ? 2 : 1, 1)
+        .setPosition(Math.round(q.ox + ripple * 2), Math.round(q.oy));
+    }
     for (const f of this.fairy) if (f.visible) f.setAlpha(0.55 + 0.45 * Math.sin(time / 420 + f.x));
     if (this.boat) this.boat.setY(38 * TILE + 6 + Math.round(Math.sin(time / 900)));
     for (const m of this.butterflies) {
       m.p += dt;
       const day = night < 0.35;
-      m.s.setVisible(day);
-      if (day) m.s.setPosition(m.ox + Math.sin(m.p * 0.6) * 34 + Math.sin(m.p * 1.7) * 9, m.oy + Math.cos(m.p * 0.5) * 20 + Math.sin(m.p * 3.1) * 4).setTexture(`butterfly-${Math.floor(m.p * 7) % 2}`);
+      m.s.setVisible(day && !calm);
+      if (day && !calm) m.s.setPosition(m.ox + Math.sin(m.p * 0.6) * 34 + Math.sin(m.p * 1.7) * 9, m.oy + Math.cos(m.p * 0.5) * 20 + Math.sin(m.p * 3.1) * 4).setTexture(`butterfly-${Math.floor(m.p * 7) % 2}`);
     }
-    for (const pt of this.petals) {
-      pt.s.setVisible(!calm);
-      if (calm) continue;
+    for (let i = 0; i < this.petals.length; i++) {
+      const pt = this.petals[i], active = !calm && i % stride === 0;
+      pt.s.setVisible(active);
+      if (!active) continue;
       pt.ph += dt;
       pt.s.y += pt.vy * dt;
       pt.s.x += Math.sin(pt.ph * 1.3) * 10 * dt + 6 * dt;
@@ -896,7 +909,7 @@ class WorldScene extends Phaser.Scene {
 
     // after midnight, small paper lanterns drift up over the hill
     this.idleTimer += delta;
-    if (b.midnight.celebration && b.local.zone === "hill" && this.idleTimer > 620) {
+    if (!calm && b.midnight.celebration && b.local.zone === "hill" && this.idleTimer > 620) {
       this.idleTimer = 0;
       const x = view.left + Math.random() * view.width, s = this.add.image(x, view.bottom + 8, "skylantern").setDepth(9100).setAlpha(0.95);
       this.tweens.add({ targets: s, y: view.top - 20, x: x + (Math.random() - 0.5) * 60, duration: 9000 + Math.random() * 5000, ease: "Sine.easeIn", onComplete: () => s.destroy() });

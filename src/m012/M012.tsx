@@ -295,7 +295,7 @@ export default function M012({ bridge, net, role, names, say, hidden }: {
 
           {here.zone === "gallery" && here.unlocked && (here.desk || running || pendingStudy || phase) && (
             <button className={css.chip} aria-label={UI.study} aria-haspopup="dialog" onClick={() => setPanel("study")}>
-              {pendingStudy ? (shared?.by === role ? "Invitation sent" : UI.joinStudy) : UI.study}
+              {pendingStudy ? (shared?.by === role ? UI.sentInvite : UI.joinStudy) : UI.study}
               {(phase || running) && <> · <output>{phase?.kind === "break" ? "☕ " : ""}{clock(phase ? sharedLeft : left)}</output></>}
             </button>
           )}
