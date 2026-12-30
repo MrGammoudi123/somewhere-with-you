@@ -28,14 +28,15 @@ const points = {
 type Place = keyof typeof points;
 const HOURS = { day: 11, sunset: 18.4, night: 22 } as const;
 /** Review switches that stay on while moving between places. */
-const KEPT = ["time", "mid", "partner"] as const;
+const KEPT = ["time", "mid", "partner", "run"] as const;
 function kept(patch: Partial<Record<(typeof KEPT)[number], string>> = {}) {
   const now = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
   return KEPT.map((k) => { const v = k in patch ? patch[k] : now.get(k); return v ? `&${k}=${v}` : ""; }).join("");
 }
 const night = (p: Place) => {
   const time = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("time");
-  const hour = time && time in HOURS ? HOURS[time as keyof typeof HOURS] : p === "midnight" || p === "pier" || (p === "gallery" || p === "study") ? 22 : null;
+  const full = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("mid") === "full-night";
+  const hour = full ? 23.95 : time && time in HOURS ? HOURS[time as keyof typeof HOURS] : p === "midnight" || p === "pier" || (p === "gallery" || p === "study") ? 22 : null;
   return (hour === null ? "" : `&hour=${hour}`) + kept();
 };
 const press = (detail: DemoPress) => window.dispatchEvent(new CustomEvent("swy-demo-partner", { detail }));
@@ -67,7 +68,8 @@ function ReviewPanel({ place, role }: { place: Place; role: "host" | "guest" }) 
   const q = new URLSearchParams(window.location.search);
   const go = (patch: Parameters<typeof kept>[0], at: Place = place) => {
     const time = patch && "time" in patch ? patch.time : q.get("time");
-    const hour = time && time in HOURS ? HOURS[time as keyof typeof HOURS] : null;
+    const mid = patch && "mid" in patch ? patch.mid : q.get("mid");
+    const hour = mid === "full-night" ? 23.95 : time && time in HOURS ? HOURS[time as keyof typeof HOURS] : null;
     return `?as=${role}&place=${at}${hour === null ? "" : `&hour=${hour}`}${kept(patch)}`;
   };
   const link = (label: string, href: string, on = false) => <a key={label} className={`${B} grid place-items-center ${on ? "bg-[#d99a45] font-bold text-[#2a1a0c]" : ""}`} href={href}>{label}</a>;
@@ -91,6 +93,7 @@ function ReviewPanel({ place, role }: { place: Place; role: "host" | "guest" }) 
       <p className="mt-2 font-bold text-[#ffd27a]">{r.midnight}</p>
       <div className="mt-1 flex flex-wrap gap-1">
         {link(r.rehearsal, go({ mid: "rehearsal" }, "arrival"), q.get("mid") === "rehearsal")}
+        <button className={B + " bg-[#a83f68]"} onClick={() => { location.href = `?as=${role}&place=hill&mid=full-night&run=${Date.now().toString(36)}&hour=23.95`; }}>Restart full 3-minute night</button>
         {link(r.before, go({ mid: "locked" }, "midnight"), q.get("mid") === "locked")}
         {link(r.after, go({ mid: "" }, "hill"), !q.get("mid"))}
       </div>

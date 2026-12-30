@@ -51,15 +51,21 @@ const cmdId = () => `demo-${Date.now().toString(36)}-${Math.random().toString(36
 const ECHO: Record<string, string> = { wave: "wave", heart: "shy", laugh: "laugh", sparkle: "sparkle", flower: "heart", shy: "heart", sleepy: "sleepy", popcorn: "popcorn" };
 
 export class DemoServer {
+  // Full-night preview uses a virtual Tunis calendar, not just a moved countdown.
+  // Everything remains in this tab or its shared parent; no real API or database is touched.
+  private clockOffset = 0;
+  private fullNight = false;
+  private storageKey = "swy-demo-m014";
+  private now() { return Date.now() + this.clockOffset; }
   private world = emptyWorld();
   private rev = 1;
   private next = 1;
-  private eventAt: number | null = Date.now() - 1000;
+  private eventAt: number | null = this.now() - 1000;
   private lit = { host: true, guest: true };
   private screen: CinemaState = emptyCinema();
-  private shop: BookshopState = emptyBookshop(Date.now());
+  private shop: BookshopState = emptyBookshop(this.now());
   private reaction = emptyReaction();
-  private m012 = emptyLive(Date.now());
+  private m012 = emptyLive(this.now());
   private m014 = { host: emptyProgress(), guest: emptyProgress() };
   private words: Words = {};
   private notes = new Map<string, string>();
@@ -91,15 +97,35 @@ export class DemoServer {
     const q = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
     this.absent = q.get("partner") === "off";
     this.letter = "Hedha message tajriba (demo). El message el 7a9i9i mazel mkhabbi 🤍";
-    try { const kept = JSON.parse(sessionStorage.getItem("swy-demo-m014") ?? "null"); if (kept) { this.m014 = kept.m014; this.words = kept.words; } } catch { /* first visit */ }
     const mid = q.get("mid");
-    if (mid === "rehearsal") { this.eventAt = Date.now() + REHEARSAL_MS; this.lit = { host: false, guest: false }; }
-    else if (mid === "locked") { this.eventAt = Date.now() + 36 * 3_600_000; this.lit = { host: false, guest: false }; }
+    if (mid === "full-night") {
+      this.fullNight = true;
+      const run = (q.get("run") ?? "default").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80) || "default";
+      this.storageKey = `swy-demo-m014-full-${run}`;
+      let started = Date.now();
+      try {
+        const key = `${this.storageKey}:clock`, saved = Number(sessionStorage.getItem(key));
+        if (Number.isFinite(saved) && saved > 0 && saved <= started) started = saved;
+        else sessionStorage.setItem(key, String(started));
+      } catch { /* in-memory rehearsal still works */ }
+      this.clockOffset = MIDNIGHT_AT - 180_000 - started;
+      this.eventAt = MIDNIGHT_AT;
+      this.lit = { host: false, guest: false };
+      this.shop = emptyBookshop(this.now());
+      this.m012 = emptyLive(this.now());
+      this.words = { letter: "This is a sample letter for the rehearsal.", capsule: { newyear: "Happy New Year! (Demo)" } };
+    }
+    try {
+      const kept = JSON.parse(sessionStorage.getItem(this.storageKey) ?? "null");
+      if (kept) { this.m014 = kept.m014; this.words = kept.words; if (this.fullNight && kept.lit) this.lit = kept.lit; }
+    } catch { /* first visit */ }
+    if (mid === "rehearsal") { this.eventAt = this.now() + REHEARSAL_MS; this.lit = { host: false, guest: false }; }
+    else if (mid === "locked") { this.eventAt = this.now() + 36 * 3_600_000; this.lit = { host: false, guest: false }; }
     if (typeof window !== "undefined" && !duo) window.addEventListener("swy-demo-partner", (e) => this.press((e as CustomEvent<DemoPress>).detail));
   }
 
   private press(p: DemoPress) {
-    const now = Date.now(), filmId = this.screen.film?.id;
+    const now = this.now(), filmId = this.screen.film?.id;
     if (p === "drop") { this.offlineUntil = now + 8000; return; }
     if (p === "order") return this.playOrder();
     if (p === "spawn-guest") {
@@ -120,7 +146,7 @@ export class DemoServer {
   /** One whole order, step by step, through the real shop rules, played by the other shopkeeper. */
   private playOrder() {
     const role = other(this.activeRole());
-    const run = (cmd: BookshopCmd) => applyBookshop(this.shop, cmd, { role, now: Date.now() });
+    const run = (cmd: BookshopCmd) => applyBookshop(this.shop, cmd, { role, now: this.now() });
     this.shop.hands[role] = null;
     if (!this.shop.customers.some((c) => c.phase === "waiting" || c.phase === "browsing" || c.phase === "entering")) run({ type: "spawn_now" });
     const c = this.shop.customers.find((x) => x.phase === "waiting" || x.phase === "browsing" || x.phase === "entering");
@@ -227,11 +253,11 @@ export class DemoServer {
 
   /* ------------------------------------------------------------- requests */
 
-  private midnight(): MidnightState { return { mode: "rehearsal", realAt: MIDNIGHT_AT, eventAt: this.eventAt, serverNow: Date.now(), lit: { ...this.lit } }; }
+  private midnight(): MidnightState { return { mode: "rehearsal", realAt: MIDNIGHT_AT, eventAt: this.eventAt, serverNow: this.now(), lit: { ...this.lit } }; }
 
   async request(role: Role, path: string, init?: RequestInit): Promise<Response> {
-    if (Date.now() < this.offlineUntil) throw new TypeError("review: connection dropped");
-    const now = Date.now(), body = typeof init?.body === "string" ? JSON.parse(init.body) : {}, method = init?.method ?? "GET", me = this.who[role], mate = this.who[other(role)];
+    if (this.now() < this.offlineUntil) throw new TypeError("review: connection dropped");
+    const now = this.now(), body = typeof init?.body === "string" ? JSON.parse(init.body) : {}, method = init?.method ?? "GET", me = this.who[role], mate = this.who[other(role)];
     const url = new URL(path, "https://preview.invalid");
     const eligible = this.eventAt !== null && now >= this.eventAt;
     const online = now - mate.seen < PARTNER_TIMEOUT_MS;
@@ -247,7 +273,7 @@ export class DemoServer {
             this.m014[role] = out.state;
           }
           // Review only: keep this tab's synthetic discoveries while the panel reloads between places.
-          try { sessionStorage.setItem("swy-demo-m014", JSON.stringify({ m014: this.m014, words: this.words })); } catch { /* no storage */ }
+          try { sessionStorage.setItem(this.storageKey, JSON.stringify({ m014: this.m014, words: this.words, lit: this.lit })); } catch { /* no storage */ }
         }
         return json(viewM014({ content: story, role, now, eventAt: this.eventAt, me: this.m014[role], mate: this.m014[other(role)], words: this.words }));
       }
@@ -291,8 +317,11 @@ export class DemoServer {
       case "/api/me": return json({ ok: true });
       case "/api/world/midnight":
         if (method === "POST") {
-          if (body.action === "start") { this.eventAt = now + REHEARSAL_MS; this.lit = { host: false, guest: false }; }
-          if (body.action === "light") this.lit = this.duo ? { ...this.lit, [role]: true } : { host: true, guest: true };
+          if (body.action === "start" && !this.fullNight) { this.eventAt = now + REHEARSAL_MS; this.lit = { host: false, guest: false }; }
+          if (body.action === "light") {
+            this.lit = this.duo ? { ...this.lit, [role]: true } : { host: true, guest: true };
+            if (this.fullNight) try { sessionStorage.setItem(this.storageKey, JSON.stringify({ m014: this.m014, words: this.words, lit: this.lit })); } catch { /* no storage */ }
+          }
         }
         return json(this.midnight());
       case "/api/world/sync": {
@@ -335,7 +364,7 @@ export class DemoServer {
         if (roomAt(me)?.id !== "cinema-in") return json({ error: T.err.cinemaFar, code: "far" }, 409);
         const out = applyCinema(this.screen, env, { role, now });
         this.screen = out.state;
-        const reply = { cinema: viewCinema(this.screen), t1: now, t2: Date.now() };
+        const reply = { cinema: viewCinema(this.screen), t1: now, t2: this.now() };
         return out.ok ? json({ ok: true, ...reply }) : json({ error: errText(out.error), code: out.error, ...reply }, 409);
       }
       case "/api/world/bookshop": {
