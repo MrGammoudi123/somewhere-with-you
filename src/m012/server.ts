@@ -77,7 +77,7 @@ export async function m012Sync(req: Request, rows: Row[], me: Role, mine: Seen, 
  * from a server environment variable and are only sent to a signed-in player. The defaults are plain.
  */
 export type Lines = { flower: string; answer: string; sunrise: string };
-const PLAIN: Lines = { flower: "Warda w farachaa.", answer: "Dima nerja3lha.", sunrise: "Sbe7 el 5ir. 3am jdid." };
+const PLAIN: Lines = { flower: "Warda w farachaa.", answer: "Dima nerja3lha.", sunrise: "3am kemel 9odemna, w ena n7eb n3ich kol nhar fih m3ak." };
 export function privateLines(raw = process.env.SWY_M012_PRIVATE_LINES): Lines {
   try {
     const v = JSON.parse(raw || "null") as Partial<Lines> | null;

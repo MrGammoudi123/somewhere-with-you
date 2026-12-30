@@ -175,7 +175,11 @@ export default function RehearsalPreview() {
   // Default directly to Eya (Owner) inside the live Bookshop & Stationery Store!
   const role = q.get("as") === "host" ? ("host" as const) : ("guest" as const);
   const mate = role === "host" ? ("guest" as const) : ("host" as const);
-  const pos = place === "gallery"
+  // Review shortcut: ?at=x,y stands you at an exact spot (M014 discoveries are small places).
+  const spot = q.get("at")?.split(",").map(Number);
+  const pos = spot?.length === 2 && spot.every(Number.isFinite)
+    ? { ...nearestFree({ x: spot[0], y: spot[1] }), dir: "down" as const }
+    : place === "gallery"
     ? SHOP_DEMO_SPAWN[role]
     : place === "study" ? { ...ROOMS.gallery.seats[role === "host" ? 0 : 1].stand, dir: "up" as const }
     : { ...(role === "guest" ? nearestFree({ x: points[place].x + 28, y: points[place].y + 2 }) : points[place]), dir: place === "cinema" ? ("up" as const) : ("down" as const) };

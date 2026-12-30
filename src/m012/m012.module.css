@@ -73,3 +73,6 @@
   .column .tools { gap: 4px; }
   .column .chip { max-width: 100%; }
 }
+
+/* M014 places its nearby action beside the story and camera buttons. */
+.slot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4rem; }

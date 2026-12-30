@@ -20,6 +20,20 @@ import { applyReaction, duetTime, emptyReaction, isLive, parseReaction, partOf, 
 import { PARTNER_TIMEOUT_MS } from "./world";
 import { apply as applyM012, emptyLive, observe, type Cmd } from "@/m012/state";
 import { checkPhoto, PHOTO_LIMIT } from "@/m012/photo-rules";
+import { apply as applyM014, cleanWords, emptyProgress, type Words } from "@/m014/state";
+import { viewFor as viewM014, type Content } from "@/m014/view";
+import { CAPSULE_IDS, FLOWER_IDS, GIFT_IDS, STAR_IDS } from "@/m014/state";
+
+/** Story substitutes. The real lines are loaded only by an explicit review build, so a production
+ * build's static files never contain them. */
+const named = <K extends string, V>(ids: readonly K[], f: (id: K) => V) => Object.fromEntries(ids.map((id) => [id, f(id)])) as Record<K, V>;
+let story: Content = {
+  FLOWERS: named(FLOWER_IDS, (id) => ({ title: `Demo ${id}`, line: "Demo line (synthetic)." })),
+  STARS: named(STAR_IDS, (id) => `Demo star ${id} (synthetic).`),
+  GIFTS: named(GIFT_IDS, (id) => ({ title: `Demo ${id}`, line: "Demo gift (synthetic)." })),
+  BLANK_LETTER: "Demo letter (synthetic).", DEFAULT_MOTIF: "Demo motif (synthetic).", SUNRISE_LINE: `Demo (${CAPSULE_IDS.length})`,
+};
+if (process.env.SWY_REVIEW_BUILD === "true") void import("@/m014/content").then((real) => { story = real; });
 
 export const DEMO: Record<Role, { name: string; appearance: Appearance }> = {
   host: { name: "Iheb", appearance: { skin: "#f0c39a", hair: "#3b2a2a", hairStyle: "short", outfit: "#4f7cd9" } },
@@ -46,6 +60,8 @@ export class DemoServer {
   private shop: BookshopState = emptyBookshop(Date.now());
   private reaction = emptyReaction();
   private m012 = emptyLive(Date.now());
+  private m014 = { host: emptyProgress(), guest: emptyProgress() };
+  private words: Words = {};
   private notes = new Map<string, string>();
   private photos = new Map<string, { image: string; caption: string; by: Role; at: number }>();
   private who: Record<Role, Walker> = {
@@ -75,6 +91,7 @@ export class DemoServer {
     const q = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
     this.absent = q.get("partner") === "off";
     this.letter = "Hedha message tajriba (demo). El message el 7a9i9i mazel mkhabbi 🤍";
+    try { const kept = JSON.parse(sessionStorage.getItem("swy-demo-m014") ?? "null"); if (kept) { this.m014 = kept.m014; this.words = kept.words; } } catch { /* first visit */ }
     const mid = q.get("mid");
     if (mid === "rehearsal") { this.eventAt = Date.now() + REHEARSAL_MS; this.lit = { host: false, guest: false }; }
     else if (mid === "locked") { this.eventAt = Date.now() + 36 * 3_600_000; this.lit = { host: false, guest: false }; }
@@ -219,6 +236,21 @@ export class DemoServer {
     const eligible = this.eventAt !== null && now >= this.eventAt;
     const online = now - mate.seen < PARTNER_TIMEOUT_MS;
     switch (url.pathname) {
+      case "/api/world/m014": {
+        if (method === "POST") {
+          if (body.type === "words") {
+            if (role !== "host") return json({ code: "locked" }, 403);
+            this.words = cleanWords(body.words);
+          } else {
+            const out = applyM014(this.m014[role], body, { role, now, eligible, mate: this.m014[other(role)] });
+            if (!out.ok) return json({ code: out.code }, out.code === "locked" ? 403 : 409);
+            this.m014[role] = out.state;
+          }
+          // Review only: keep this tab's synthetic discoveries while the panel reloads between places.
+          try { sessionStorage.setItem("swy-demo-m014", JSON.stringify({ m014: this.m014, words: this.words })); } catch { /* no storage */ }
+        }
+        return json(viewM014({ content: story, role, now, eventAt: this.eventAt, me: this.m014[role], mate: this.m014[other(role)], words: this.words }));
+      }
       case "/api/world/m012": {
         if (method === "GET") {
           if (url.searchParams.get("part") === "lines") return json({ lines: { flower: "A little thing (demo).", answer: "Always (demo).", sunrise: eligible ? "Good morning (demo)." : "" } });

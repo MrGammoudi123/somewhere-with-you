@@ -7,6 +7,15 @@
 
 # Changelog
 
+## M014 — A Night Made For Eya (candidate, not released)
+
+- Added: sky anticipation in the last ten minutes; stars, names, heart, petals and reflections over the existing finale.
+- Added: guide butterfly, seven-flower garden, constellation, seven gifts, a private island reached by boat, dated letters and wishes.
+- Changed: new things appear only after the letter is closed (or 15 minutes after midnight).
+- Changed: the sunrise has a new default last line and a closing title.
+- Data: three `m014:*` rows in the existing `world_state` table. No migration and no new dependency.
+- Unchanged: the midnight letter, release time and the authenticated restore workflow.
+
 ## M012 — The Little Things We Remember (candidate, not released)
 
 - **Our Story**: illustrated scrapbook with relationship-inspired pages, server-recorded island moments and photographs.

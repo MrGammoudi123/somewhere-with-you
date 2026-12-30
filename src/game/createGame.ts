@@ -1,3 +1,4 @@
+import { attachM010 } from "@/m010/attach";
 import Phaser from "phaser";
 import type { Appearance } from "@/db/schema";
 import { gardenFlowers, MAX_FLOWERS, other, TASK_STEPS, treeStage, tunisDay, type Role, type WorldView } from "@/lib/activities";
@@ -936,7 +937,7 @@ class WorldScene extends Phaser.Scene {
   private lastStar = 0;
 }
 
-export function createGame(parent: HTMLElement, bridge: GameBridge): Phaser.Game {
+function createGameBeforeM010(parent: HTMLElement, bridge: GameBridge): Phaser.Game {
   return new Phaser.Game({
     type: Phaser.AUTO,
     parent,
@@ -952,4 +953,11 @@ export function createGame(parent: HTMLElement, bridge: GameBridge): Phaser.Game
     audio: { noAudio: true },
     callbacks: { preBoot: (g) => g.registry.set("bridge", bridge) },
   });
+}
+
+/** M010: the game as it was, then the bedroom door and island atmosphere. */
+export function createGame(...args: Parameters<typeof createGameBeforeM010>): ReturnType<typeof createGameBeforeM010> {
+  const game = createGameBeforeM010(...args);
+  attachM010(game);
+  return game;
 }

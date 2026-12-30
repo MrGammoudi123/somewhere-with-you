@@ -11,6 +11,7 @@ import { audio } from "@/game/audio";
 import { getPrefs } from "@/lib/prefs";
 import { drawBed, drawBird, drawButterfly, drawCup, drawDesk, drawFlower, drawNote, drawPizzaBox, drawSun, drawThanks, FLOWER_FRAMES, paintDawn } from "./art";
 import { m012 } from "./link";
+import { attachM014 } from "@/m014/stage";
 import { stages } from "./registry";
 import { DESK, FLOWER, FLOWER_MS, FLOWER_NEAR, HOME_TABLE, mate, sharedStudyPhase, studying, SUNRISE_MS } from "./state";
 
@@ -263,6 +264,7 @@ export function attachM012(game: Phaser.Game, bridge: GameBridge) {
     if (!world?.sys.isActive() || !world.me) return;
     game.events.off("step", start);
     scene = world;
+    attachM014(world, bridge); // its own guard: neither layer can stop the other
     try {
       stage = new M012Stage(game, world, bridge);
       stages.set(bridge, stage);

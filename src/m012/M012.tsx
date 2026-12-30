@@ -15,6 +15,7 @@ import { HOME_TABLE, mate, NOTE_MAX, READY_TTL, sharedStudyPending, sharedStudyP
 import Story from "./Story";
 import { ERRORS, giftLine, SAY, UI } from "./words";
 import css from "./m012.module.css";
+import M014 from "@/m014/M014";
 
 type Lines = { flower: string; answer: string; sunrise: string };
 type Panel = null | "study" | "story" | "camera" | "prepare" | { note: Gift; text: string };
@@ -29,7 +30,19 @@ function holdStill(bridge: GameBridge) {
   return () => { bridge.uiOpen = false; };
 }
 
-export default function M012({ bridge, net, role, names, say, hidden }: {
+/** M012 with M014 beside it: M014 stays mounted while M012 hides itself for the finale or a panel. */
+export default function M012(props: Omit<Parameters<typeof M012Panel>[0], "onSlot">) {
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  return (
+    <>
+      <M012Panel {...props} onSlot={setSlot} />
+      <M014 bridge={props.bridge} role={props.role} names={props.names} hidden={props.hidden} slot={slot} />
+    </>
+  );
+}
+
+function M012Panel({ bridge, net, role, names, say, hidden, onSlot }: {
+  onSlot: (el: HTMLDivElement | null) => void;
   bridge: GameBridge; net: NetClient; role: Role; names: Record<Role, string>; say: (t: string) => void;
   /** Another dialog or the cinema is open: stay out of the way. */
   hidden: boolean;
@@ -261,6 +274,7 @@ export default function M012({ bridge, net, role, names, say, hidden }: {
       {!count && !inDawn && !open && (
         <div className={css.column} data-gallery={here.zone === "gallery" || undefined} style={below ? { top: below } : undefined}>
           <div className={css.tools}>
+            <div ref={onSlot} className={css.slot} />
             <button className="btn btn-icon pointer-events-auto" aria-label={UI.story} title={UI.story} onClick={() => { audio.play("page"); setPanel("story"); }}><Icon name="journal" /></button>
             <button className="btn btn-icon pointer-events-auto" aria-label={UI.camera} title={UI.camera} onClick={() => setPanel("camera")}>
               <svg viewBox="0 0 16 16" width="20" height="20" shapeRendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M5 2h6v2h4v10H1V4h4zM6 6H5v1H4v4h1v1h1v1h4v-1h1v-1h1V7h-1V6h-1V5H6z" /></svg>
@@ -329,6 +343,7 @@ export default function M012({ bridge, net, role, names, say, hidden }: {
         <div className={css.sky}>
           <style>{".midnight-hud{display:none}"}</style>
           {here.dawn! > 0.72 && lines?.sunrise && <p className={css.line}>{lines.sunrise}</p>}
+          {here.dawn! > 0.8 && <p className={`pixel-font ${css.line}`}>Chapter 2027 — Our story continues.</p>}
           <div className={css.row}>
             <button className="btn btn-sm !min-h-11" onClick={() => stageFor(bridge)?.stopDawn()}>{UI.skip}</button>
           </div>
