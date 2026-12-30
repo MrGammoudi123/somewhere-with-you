@@ -81,3 +81,11 @@
 
 ### Removed
 - `src/game/art.ts`, `src/game/gallery-art.ts`, `src/components/MemoryGallery.tsx` (replaced).
+
+## M013 — Mobile experience and visual quality (candidate)
+
+- Shop balance and study shortcuts open scrollable panels. The server timer stays visible during play.
+- Safe-area spacing, visual viewport resizing, 44px buttons, touch ownership and queued dialog notices.
+- Local graphics choices, adaptive particles and lighting, readable speech and smoother camera transitions.
+- Mobile and shared-study regression tests. Gallery tests use the existing room coordinates.
+- No production rollout, transport change, new dependency or migration.

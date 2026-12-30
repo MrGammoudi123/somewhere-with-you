@@ -6,7 +6,9 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 import pg from "pg";
+import { GALLERY_FRAMES } from "../../src/game/gallery.ts";
 import { T } from "../../src/i18n/tn.ts"; // same strings the player sees
+const [library, pizza, months] = GALLERY_FRAMES;
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.SWY_PLAYWRIGHT_MODULE || "playwright");
@@ -57,6 +59,15 @@ async function moveTo(page, ctx, axis, target) {
   try { await waitFor(async()=> {const now=(await pos(ctx))[axis]; return target>initial?now>=target-7:now<=target+7;}, "walk to "+axis+"="+target, 15000); }
   finally { await page.keyboard.up(key); }
   await sleep(350);
+  // A presence sample can lag a key release by a full sync. Correct any overshoot
+  // using actual short key presses, keeping the original proximity checks intact.
+  for (let i = 0; i < 4; i++) {
+    const error = target - (await pos(ctx))[axis];
+    if (Math.abs(error) <= 9) break;
+    const adjust = axis === "x" ? (error > 0 ? "ArrowRight" : "ArrowLeft") : (error > 0 ? "ArrowDown" : "ArrowUp");
+    await page.keyboard.press(adjust, { delay: Math.min(180, Math.abs(error) * 10) });
+    await sleep(450);
+  }
   console.log("Walked",axis,target,Math.round((await pos(ctx))[axis]));
 }
 try {
@@ -143,7 +154,7 @@ try {
   pass("entry and exit are independent; refresh and reconnect restore room and original target");
 
   // Walk left of central chess table, then up to all three frames with real movement.
-  await moveTo(hp,h,"x",1104);await moveTo(hp,h,"y",76); // M007.5 frame position
+  await moveTo(hp,h,"x",library.x);await moveTo(hp,h,"y",library.y); // M007.5 frame position
   await hp.getByRole("button",{name:T.library.open(T.library.frames.library)}).waitFor();
   await hp.keyboard.press("e");
   await hp.getByRole("dialog",{name:T.library.frames.library}).waitFor();
@@ -159,23 +170,23 @@ try {
   assert.equal(await hp.getByRole("dialog",{name:T.library.frames.library}).count(),1);
   if(process.env.SWY_SCREENSHOT_DIR)await hp.screenshot({path:process.env.SWY_SCREENSHOT_DIR+"/gallery-frame.png"});
   await hp.getByRole("button",{name:T.library.close}).click();
-  await moveTo(hp,h,"x",1160);
+  await moveTo(hp,h,"x",pizza.x);
   await hp.getByRole("button",{name:T.library.open(T.library.frames.pizza)}).click();
   await hp.getByRole("dialog",{name:T.library.frames.pizza}).waitFor();await hp.getByRole("button",{name:T.library.close}).click();
-  await moveTo(hp,h,"x",1244);
+  await moveTo(hp,h,"x",months.x);
   await hp.getByRole("button",{name:T.library.open(T.library.frames.months)}).click();
   await hp.getByRole("dialog",{name:T.library.frames.months}).waitFor();
   await hp.getByText(T.library.empty.months).waitFor();await hp.getByRole("button",{name:T.library.close}).click();
   pass("all three cards open and close; opening a card is local; emulated touch joystick moves Guest independently");
   // Since M007.5 the finale chip stays out of the shop; replay is covered by the midnight suites.
   assert.equal(await hp.getByRole("button",{name:T.midnight.replay}).count(),0);
-  await moveTo(late,g,"x",1104);await moveTo(late,g,"y",76);
+  await moveTo(late,g,"x",library.x);await moveTo(late,g,"y",library.y);
   await late.getByRole("button",{name:T.library.open(T.library.frames.library)}).tap();
   await late.getByRole("dialog",{name:T.library.frames.library}).waitFor();
   await late.getByRole("button",{name:T.library.close}).tap();
   assert((await pos(g)).x>=1024);
   // Both stand near the gallery wall for evidence.
-  await moveTo(hp,h,"x",1160);await moveTo(late,g,"x",1114);
+  await moveTo(hp,h,"x",pizza.x);await moveTo(late,g,"x",library.x);
   assert((await late.getByLabel(T.library.controls).boundingBox()).width<=390);
   if(process.env.SWY_SCREENSHOT_DIR){await hp.screenshot({path:process.env.SWY_SCREENSHOT_DIR+"/gallery.png"});await late.screenshot({path:process.env.SWY_SCREENSHOT_DIR+"/gallery-mobile.png"});}
   assert.deepEqual((await db.query("select * from world_state where key not like 'm0072:%' and key not like 'm008:%' and key not like 'm012:%' order by key")).rows,before);
