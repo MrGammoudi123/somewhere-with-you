@@ -218,11 +218,11 @@ export default function M012({ bridge, net, role, names, say, hidden }: {
   // --- study timer: the server's start time, counted down here; nothing is written while it runs
   const myStudy = live?.study[role] ?? null, theirStudy = live?.study[mate(role)] ?? null;
   const now = here.now;
-  const running = studying(myStudy, now), left = running && myStudy ? myStudy.at + myStudy.minutes * 60_000 - now : 0;
+  const running = studying(myStudy, now), left = running && myStudy ? Math.min(myStudy.minutes * 60_000, myStudy.at + myStudy.minutes * 60_000 - now) : 0;
   const shared = live?.sharedStudy ?? null;
   const pendingStudy = sharedStudyPending(shared, now);
   const phase = sharedStudyPhase(shared, now);
-  const sharedLeft = phase ? Math.max(0, phase.end - now) : 0;
+  const sharedLeft = phase ? Math.max(0, Math.min(phase.duration, phase.end - now)) : 0;
   const progress = phase ? Math.min(100, Math.max(0, (1 - sharedLeft / phase.duration) * 100)) : 0;
   const sharedBell = useRef("");
   useEffect(() => {
