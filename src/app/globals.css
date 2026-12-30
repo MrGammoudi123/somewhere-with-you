@@ -287,3 +287,24 @@ html.left-handed .hud-row { flex-direction: row-reverse; }
   }
   .midnight-hud > .panel { max-width: 100%; }
 }
+
+/* Keep animated entry bounds inside the screen even on a stalled first frame. */
+.game-shell .react-tray { animation-name: tray-in; max-height: calc(100cqh - var(--base) - var(--top) - 6px); }
+@keyframes tray-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.game-shell:has(.hud-top nav, .react-tray, .dialog-shade) > .hud-bottom { visibility: hidden; }
+.game-shell:has(.dialog-shade, .react-tray, .hud-top nav) > .game-toast { visibility: hidden; }
+.game-shell .hud-top > :first-child:empty { display: none; }
+.game-shell .hud-top > :last-child { margin-left: auto; }
+.game-shell .hud-top nav { padding-bottom: 8px; }
+.game-shell .hud-top nav button { padding-block: 8px; }
+.game-shell .hud-context > * { flex-shrink: 0; max-width: 100%; }
+.game-shell .hud-context { align-items: flex-start; }
+@container (height < 450px) {
+  .game-shell:has(.hud-chat input:focus) > .game-toast {
+    left: var(--left); top: calc(var(--top) + 58px); bottom: auto; translate: none;
+    max-width: 42%; padding: 4px; overflow-wrap: anywhere;
+  }
+}
+@container (height < 290px) {
+  .game-shell:has(.hud-chat input:focus) > .game-toast { visibility: hidden; }
+}

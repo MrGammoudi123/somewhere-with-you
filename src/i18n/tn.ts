@@ -14,7 +14,6 @@ const g = (r: Who, m: string, f: string) => (r === "guest" ? f : m);
 export const T = {
   graphics: { title: "Graphics", hint: "Reduced motion, data saver or low battery can limit effects." },
   shopTitle: "Bookshop",
-  shopCash: (cash: string) => `Shop · ${cash}`,
   title: "Somewhere With You",
   description: "Denya sghira lina lethnin.",
 

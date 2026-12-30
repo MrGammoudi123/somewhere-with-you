@@ -262,13 +262,14 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
   }, []);
 
   // Dialogs pause movement and shortcuts for this player only.
-  useEffect(() => { if (bridge.current) { bridge.current.uiOpen = !!panel; if (panel) bridge.current.joystick = { x: 0, y: 0 }; } }, [panel]);
+  useEffect(() => { if (bridge.current) { bridge.current.uiOpen = !!panel || menu; if (panel || menu) bridge.current.joystick = { x: 0, y: 0 }; } }, [panel, menu]);
   // On a phone the reaction sheet covers the lower half: tell the camera how much.
   useEffect(() => { const el = tray ? document.getElementById("reactions") : null; if (bridge.current) bridge.current.sheet = el && el.offsetWidth > window.innerWidth * 0.8 ? el.offsetHeight : 0; }, [tray]);
   const zoneId = zone?.id ?? "arrival";
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenu(false);
       const typing = ["INPUT", "TEXTAREA"].includes((document.activeElement?.tagName ?? "").toUpperCase());
       if (e.key === "Enter" && !typing && !bridge.current?.uiOpen && (document.activeElement?.tagName !== "BUTTON")) {
         e.preventDefault();
@@ -442,13 +443,14 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
           onFilms={() => setPanel("films")} say={say} ticker={ticker} />
       )}
 
+      {(menu || tray) && <div className="absolute inset-0 z-30 touch-none bg-[#0a0d2a]/40" onClick={() => { setMenu(false); setTray(false); }} />}
       {/* top bar */}
       <div className="hud-top pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-3 p-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <div className="min-w-0">
           {zoneInfo && !expanded && !(inCinema && showing) && !inLibrary && <div key={zone!.n} className={`zone-banner panel px-3 py-1.5 ${inCinema ? "mt-10" : ""}`}><p className="pixel-font text-base leading-tight text-[#ffe0a0]">{zoneInfo.name}</p><p lang="aeb-Latn" className="text-xs text-[#ffeedd]/85">{zoneInfo.blurb}</p></div>}
         </div>
         {inLibrary && shopView && (
-          <button className="btn btn-sm pointer-events-auto" onClick={() => setPanel("shop")} aria-haspopup="dialog">{T.shopCash(formatDT(shopView.cash))}</button>
+          <button className="btn btn-sm pointer-events-auto" onClick={() => setPanel("shop")} aria-haspopup="dialog"><span className="grid gap-0.5 text-sm"><span>{T.bookshop.title}</span><span className="text-xs text-amber-200">{formatDT(shopView.cash)}</span></span></button>
         )}
         <div className="pointer-events-auto relative flex shrink-0 items-center gap-1">
           <div className="chip flex min-h-9 items-center gap-2 px-2.5 text-xs font-bold" role="status">
