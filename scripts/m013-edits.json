@@ -67,9 +67,15 @@
   },
   {
     "file": "src/components/GameView.tsx",
-    "line": 413,
-    "before": "\n  return (\n    <div className={`fixed inset-0 overflow-hidden bg-[#14122a] ${inCinema ? \"in-cinema\" : \"\"}`} data-expanded={expanded || undefined} data-bare={bare || undefined}>\n      <div ref={host} className=\"absolute inset-0\" />\n      {engine && <M012 bridge={engine.bridge} net={engine.net} role={role} names={names} say={say} hidden={!!panel || inCinema || tray || menu || !!hud.playing} />}\n      {inCinema && engine && (\n        <Cinema bridge={engine.bridge} net={engine.net} mate={mate} slot={slot} covered={!!panel || menu || !!ask || tray} expanded={expanded} onExpand={setExpanded}\n",
-    "after": "\n  return (\n    <DialogNotice.Provider value={toast}>\n    <div ref={viewport} className={`game-shell fixed inset-0 overflow-hidden bg-[#14122a] ${inCinema ? \"in-cinema\" : \"\"}`} data-expanded={expanded || undefined} data-bare={bare || undefined}>\n      <div ref={host} className=\"absolute inset-0\" />\n      {engine && <M012 bridge={engine.bridge} net={engine.net} role={role} names={names} say={say} hidden={bare || !!panel || inCinema || tray || menu || !!hud.playing} />}\n      {inCinema && engine && (\n        <Cinema bridge={engine.bridge} net={engine.net} mate={mate} slot={slot} covered={!!panel || menu || !!ask || tray} expanded={expanded} onExpand={setExpanded}\n"
+    "line": 415,
+    "before": "    <div className={`fixed inset-0 overflow-hidden bg-[#14122a] ${inCinema ? \"in-cinema\" : \"\"}`} data-expanded={expanded || undefined} data-bare={bare || undefined}>\n",
+    "after": "    <DialogNotice.Provider value={toast}>\n    <div ref={viewport} className={`game-shell fixed inset-0 overflow-hidden bg-[#14122a] ${inCinema ? \"in-cinema\" : \"\"}`} data-expanded={expanded || undefined} data-bare={bare || undefined}>\n"
+  },
+  {
+    "file": "src/components/GameView.tsx",
+    "line": 417,
+    "before": "      {engine && <M012 bridge={engine.bridge} net={engine.net} role={role} names={names} say={say} hidden={!!panel || inCinema || tray || menu || !!hud.playing} />}\n",
+    "after": "      {engine && <M012 bridge={engine.bridge} net={engine.net} role={role} names={names} say={say} hidden={bare || !!panel || inCinema || tray || menu || !!hud.playing} />}\n"
   },
   {
     "file": "src/components/GameView.tsx",
@@ -187,9 +193,15 @@
   },
   {
     "file": "src/game/createGame.ts",
-    "line": 759,
-    "before": "    b.hud = { action: actionAt(this.me), near: sameRoom && gap <= 56, sitting: this.pose === \"sit\", bothSitting, linked, playing: staged ? shot.duet.kind : null, canSit: this.pose === \"none\" && !!seatNear(this.me, p?.online && p.pose === \"sit\" ? p : null, 40), star: star?.recent ? star.id : 0 } satisfies HudState;\n\n    this.environment(time, delta, dt, bothSitting, star);\n    this.cinemaCamera();\n  }\n\n",
-    "after": "    b.hud = { action: actionAt(this.me), near: sameRoom && gap <= 56, sitting: this.pose === \"sit\", bothSitting, linked, playing: staged ? shot.duet.kind : null, canSit: this.pose === \"none\" && !!seatNear(this.me, p?.online && p.pose === \"sit\" ? p : null, 40), star: star?.recent ? star.id : 0 } satisfies HudState;\n\n    if (!document.hidden) this.environment(time, delta, dt, bothSitting, star);\n    this.cinemaCamera(dt);\n  }\n\n"
+    "line": 761,
+    "before": "    this.environment(time, delta, dt, bothSitting, star);\n",
+    "after": "    if (!document.hidden) this.environment(time, delta, dt, bothSitting, star);\n"
+  },
+  {
+    "file": "src/game/createGame.ts",
+    "line": 762,
+    "before": "    this.cinemaCamera();\n",
+    "after": "    this.cinemaCamera(dt);\n"
   },
   {
     "file": "src/game/createGame.ts",
