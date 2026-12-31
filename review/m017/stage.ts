@@ -134,6 +134,7 @@ function start(scene:Phaser.Scene,b:GameBridge){
         life.select(saved.mode||"Follow",...people());life.age=saved.age||0;life.phase=saved.phase||0;life.arrived=true;
       }
       child=scene.add.image(pos.x,pos.y,"dot").setOrigin(.5,1);
+      scene.registry.set("reviewLantern",child);
       close();
     }
     if(b.finaleOpen||b.hud.playing||b.cinema.inside){hide();return;}
@@ -157,8 +158,8 @@ function start(scene:Phaser.Scene,b:GameBridge){
         look.detail={accent:age<2000?"wonder":"tender",beat:0,gaze:0,blink:false};
       }else if(age<4500&&life.action==="Idle")look.frame="wave1";
       if(age>=4600&&age-dt<4600&&life.mode==="Follow")life.select("Hug",a,second);
-      if(age>=1500&&age-dt<1500&&!a.moving)localEmote("wave");
-      if(age>=5400&&age-dt<5400&&!a.moving)localEmote("heart");
+      if(age>=1500&&age-dt<1500&&!a.moving&&!reduced)localEmote("wave");
+      if(age>=5400&&age-dt<5400&&!a.moving&&!reduced)localEmote("heart");
       if(age>=8900&&age-dt<8900&&second){other=!other;autoWave=true;life.select("Wave",second,a);}
     }
     const {p,mode}=life;

@@ -12,6 +12,10 @@ const result=await build({entryPoints:[root+'entry.tsx'],outdir:out,write:false,
  define:{'process.env.NODE_ENV':'"production"','process.env.SWY_REVIEW_BUILD':'"true"'},
  loader:{'.woff2':'dataurl','.woff':'dataurl'},
  plugins:[{name:'local-rehearsal',setup(b){
+  b.onLoad({filter:/createGame\.ts$/},({path})=>({loader:'ts',contents:replace(read(path,'utf8'),'if (!room) {\n      const extra: Light[]',`const companion = this.registry.get("reviewLantern");
+    if (companion?.visible) avatars.push({x:companion.x,y:companion.y-13,r:28,c:"warm",a:.48});
+    if (!room) {
+      const extra: Light[]`)}))
   b.onLoad({filter:/game-request\.ts$/},()=>({contents:'export {demoRequest as gameRequest} from "./demo-request"',loader:'ts'}))
   b.onLoad({filter:/Midnight\.tsx$/},({path})=>({loader:"tsx",contents:replace(read(path,"utf8"),"const automatic = reached", "const automatic = elapsed < 720000 && reached")}))
   b.onLoad({filter:/GameView\.tsx$/},({path})=>({loader:'tsx',contents:'import {attach} from "../../review/m017/stage";import {attachM010} from "@/m010/attach";\n'+replace(read(path,'utf8'),'game = createGame(host.current, b);','game = createGame(host.current, b); attachM010(game as import("phaser").Game); attach(game as import("phaser").Game,b);')}))

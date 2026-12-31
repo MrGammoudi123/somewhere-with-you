@@ -49,3 +49,43 @@ describe("rehearsal",()=>{
   expect(l.mode).toBe("Follow");
  });
 });
+import {paintKid} from "./art";
+import {companion,type Snapshot} from "./contract";
+import type {Growth,Looks} from "@/m016/painter";
+import type Phaser from "phaser";
+const looks:Looks={host:{hair:"#3b2a2a",skin:"#f0c39a",outfit:"#4f7cd9",hairStyle:"short"},guest:{hair:"#5a2e2e",skin:"#f4cfb0",outfit:"#e0709a",hairStyle:"long"}};
+const growth:Growth={months:7,years:0,rest:7,stage:0,legs:3,torso:6,hair:0,speed:32,season:"winter"};
+it("rejects early, invalid and unauthorised snapshots before touching textures",()=>{
+ const call=companion();
+ const s:Snapshot={serverNow:UNLOCK,allowed:true,startedAt:UNLOCK,role:me,appearance:looks,growth,cream:false,calm:false};
+ const scene={} as Phaser.Scene;
+ for(const bad of [{allowed:false},{serverNow:UNLOCK-1,startedAt:UNLOCK-1},{serverNow:NaN},{startedAt:UNLOCK+2}]){
+  expect(call(scene,{...s,...bad})).toBe(null);
+ }
+ const cached={textures:{exists:()=>true}} as unknown as Phaser.Scene;
+ const active=call(cached,{...s,chapter:{pose:"sit",dir:"right"}});
+ expect(active?.intent).toBeNull();expect(active?.texture.flip).toBe(true);
+ expect(call(cached,s)?.intent?.mode).toBe("Follow");
+});
+it("keeps pixels within the native bounds across growth, appearance and gaze",()=>{
+ const ctx={fillRect(x:number,y:number,w:number,h:number){
+   if(x<0||y<0||w<1||h<1||x+w>22||y+h>30)throw Error([x,y,w,h].join());
+ }} as CanvasRenderingContext2D;
+ for(const stage of [0,1,2,3])for(const beat of [0,1,2,3])for(const view of ["up","down","side"] as const)
+ for(const pose of ["stand","walk0","walk1","walk2","walk3","run0","run1","run2","run3","jump","sleep","sit","blink","laugh","shy","hug","carried","clap1","wave0"] as const)
+ for(const cream of [true,false])paintKid(ctx,looks,{...growth,stage,torso:6+stage,legs:3+stage,hair:stage},pose,view,cream,{accent:"rest",beat,gaze:beat===1?-1:1,blink:false});
+});
+it("brings the petal back rather than remaining at the pickup point",()=>{
+ const l=new Life({x:472,y:134});l.select("Bring a bloom",me,mate);
+ let fetched=false,offered=false;
+ for(let i=0;i<170;i++){l.tick(50,me,mate);fetched||=l.bloom;offered||=l.bloom&&l.action==="Reach"&&distance(l.p,me)<22;}
+ expect(fetched&&offered).toBe(true);
+});
+it("keeps a carried pose close to a moving adult",()=>{
+ const l=new Life({x:472,y:134});l.select("Carry",me);
+ for(let i=0;i<40;i++)l.tick(40,me);
+ for(let i=0;i<48;i++){
+   const a={...me,y:me.y+i*1.7,moving:true};
+   l.tick(32,a);expect(distance(l.p,a)).toBeLessThan(19);expect(l.lift).toBeGreaterThan(5);
+ }
+});
