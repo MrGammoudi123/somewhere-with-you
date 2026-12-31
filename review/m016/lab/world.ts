@@ -30,6 +30,9 @@ function mount(scene:Phaser.Scene){
   const home=spot(0,6);
   let p={...home},path:Point[]=[],tour=false,clock=0,leg=-1;
   const sleeve=scene.add.graphics().setDepth(155);
+  // The world normally hides the local name only. Keep the partner label
+  // out of the comparison controls on short landscape screens.
+  let nameLabel:Phaser.GameObjects.Text|undefined;
   const shadow=scene.add.ellipse(p.x,p.y,13,4,0x31213b,.29);
   const child=scene.add.image(p.x,p.y,kidTexture(scene,looks,growth,"stand","down").key).setOrigin(.5,1);
   const buttons=Array.from(document.querySelectorAll<HTMLButtonElement>("header button")).slice(0,3);
@@ -102,6 +105,10 @@ function mount(scene:Phaser.Scene){
     const zoom=close?Math.max(4,Math.min(9,Math.floor(Math.min(cam.width/72,cam.height/64)))):normal;
     if(cam.zoom!==zoom)cam.setZoom(zoom);
     cam.centerOn(here.x,here.y-8);
+    if(close&&cam.height<480){
+      nameLabel??=scene.children.list.find(o=>o.type==="Text"&&(o as Phaser.GameObjects.Text).text===DEMO.guest.name) as Phaser.GameObjects.Text|undefined;
+      nameLabel?.setVisible(false);
+    }
     const frame=sample(action,elapsed,reduced.matches);
     const tex=version===2?kidTexture(scene,looks,growth,frame,dir):
       (version?previous:original).kidTexture(scene,looks,growth,legacy(frame),dir);
