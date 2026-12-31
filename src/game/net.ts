@@ -11,6 +11,8 @@ import type { Sent } from "./reaction-link";
 import { ageEventIn, eventAlarm } from "@/m011/event";
 import { m012 } from "@/m012/link";
 import type { Live } from "@/m012/state";
+import { m018 } from "@/m018/link";
+import type { State as M018State } from "@/m018/state";
 
 export type ChatMsg = { id: number; mine: boolean; text: string; at: number };
 
@@ -302,7 +304,7 @@ export class NetClient {
         method: "POST",
         signal: abort.signal,
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ x: Math.round(l.x * 100) / 100, y: Math.round(l.y * 100) / 100, dir: l.dir, moving: l.moving, pose: l.pose, zone: l.zone, emote, sinceMsg: this.sinceMsg, rev: this.bridge.worldRev, crev: screen ? screen.rev : -1, cid: screen?.id, rrev: together ? together.rev : -1, rid: together?.id, brev: this.bridge.bookshop.view ? this.bridge.bookshop.view.rev : -1, tab: this.tab, claim: this.claim, m012: m012.rev(this.bridge) }),
+        body: JSON.stringify({ x: Math.round(l.x * 100) / 100, y: Math.round(l.y * 100) / 100, dir: l.dir, moving: l.moving, pose: l.pose, zone: l.zone, emote, sinceMsg: this.sinceMsg, rev: this.bridge.worldRev, crev: screen ? screen.rev : -1, cid: screen?.id, rrev: together ? together.rev : -1, rid: together?.id, brev: this.bridge.bookshop.view ? this.bridge.bookshop.view.rev : -1, tab: this.tab, claim: this.claim, m012: m012.rev(this.bridge), m018: m018.rev(this.bridge) }),
         cache: "no-store",
       });
       if (res.status === 401) throw new Error("401");
@@ -318,6 +320,7 @@ export class NetClient {
     if (d.superseded) return true;
     this.claim = false;
     m012.apply(this.bridge, (d as { m012?: Live }).m012);
+    m018.apply(this.bridge, (d as { m018?: M018State }).m018);
     const received = performance.now();
     const b = this.bridge;
     b.syncedAt = received;
