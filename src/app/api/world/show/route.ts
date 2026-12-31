@@ -1,4 +1,5 @@
 import { showErrors } from "@/manual/words";
+import { validShowCode } from "@/manual/pin";
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -34,7 +35,7 @@ export async function POST(req: Request) {
   if (me?.role !== "host" || rehearsalAllowed(process.env, req.url)) return deny();
   const body = await req.json().catch(() => null);
   const code = body?.code;
-  if (typeof code !== "string" || code.trim().length < 8 || code.length > 128)
+  if (!validShowCode(code))
     return json({ error: showErrors.length }, 400);
   const ip = "new-year:" + clientIp(req);
   if (await tooManyAttempts(ip)) return json({ error: showErrors.limit }, 429);

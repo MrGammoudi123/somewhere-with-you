@@ -44,13 +44,13 @@ describe("M018 integrated activity rules",()=>{
  it("rejects malformed commands",()=>{expect(apply(emptyState(),{type:"card.paint",id:"action-bad",cells:[[999,3]]},"host",{...ctx,me:{...place,zone:"home-in"}})).toEqual({ok:false,code:"bad"});});
 });
 describe("M018 event safety",()=>{
- it("suppresses only the two short transition windows, not the whole evening",()=>{
+ it("suppresses the manual transition, not the whole evening",()=>{
   expect(quietWindow(FINALE_AT-30*60000)).toBe(false);
   expect(quietWindow(FINALE_AT-15001)).toBe(false);
   expect(quietWindow(FINALE_AT-15000)).toBe(true);
   expect(quietWindow(FINALE_AT+90000)).toBe(false);
   expect(quietWindow(FINALE_AT+5*60000)).toBe(false);
-  expect(quietWindow(FINALE_AT+15*60000)).toBe(true);
+  expect(quietWindow(FINALE_AT+15*60000)).toBe(false);
   expect(quietWindow(FINALE_AT+16*60000+30000)).toBe(false);
   expect(weatherAt(FINALE_AT).kind).toBe("clear");
  });

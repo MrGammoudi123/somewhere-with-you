@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import type { MidnightState } from "@/lib/midnight";
 import { gameRequest } from "@/lib/game-request";
+import { validShowCode } from "./pin";
 
 export default function StartShow({ started }: { started: (sample: MidnightState) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -51,6 +52,7 @@ export default function StartShow({ started }: { started: (sample: MidnightState
             const form = e.currentTarget;
             const data = new FormData(form);
             const code = data.get("code");
+            if (!validShowCode(code)) { setError("Use a four-digit PIN or a password of at least eight characters."); return; }
             if (setup && code !== data.get("confirm")) {
               setError("Passwords do not match.");
               return;
@@ -95,7 +97,7 @@ export default function StartShow({ started }: { started: (sample: MidnightState
               <>
                 <p className="my-3 text-sm">
                   {setup
-                    ? "Choose a separate password of 8–128 characters. Save it somewhere safe. This will not start the show."
+                    ? "Choose a separate four-digit PIN or a password of 8–128 characters. Saving it will not start the show."
                     : "Both players will get a five-second countdown. The show and surprises will unlock together. This cannot be undone."}
                 </p>
                 {["code", ...(setup ? ["confirm"] : [])].map((name) => (
@@ -105,7 +107,7 @@ export default function StartShow({ started }: { started: (sample: MidnightState
                       className="my-2 block w-full rounded-lg bg-[#181332] p-3"
                       type="password"
                       name={name}
-                      minLength={8}
+                      minLength={4}
                       maxLength={128}
                       required
                       autoComplete={setup ? "new-password" : "off"}

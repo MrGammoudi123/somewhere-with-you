@@ -24,7 +24,7 @@ export const quietWindow = (now: number, at: number | null = FINALE_AT) => {
   const t = now - at;
   // Short transition windows only. Actual active cinematics are independently
   // observed by the client, so ordinary activities remain available tonight.
-  return (t >= -15_000 && t < 90_000) || (t >= 14 * 60_000 + 55_000 && t < 16 * 60_000 + 30_000);
+  return t >= -15_000 && t < 90_000;
 };
 
 export const isWet = (k: Weather) => k === "rain" || k === "drizzle";

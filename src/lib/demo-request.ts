@@ -16,6 +16,7 @@ import { errText, T } from "@/i18n/tn";
 import { applyAct, emptyWorld, other, viewFor, type Act, type Role } from "./activities";
 import { aiBookshopGoal, applyBookshop, applyBookshopOnce, atStation, emptyBookshop, tickBookshop, viewBookshop, type BookshopCmd, type BookshopState } from "./bookshop";
 import { applyCinema, emptyCinema, parseEnvelope, viewCinema, type CinemaCommand, type CinemaState } from "./cinema";
+import { validShowCode } from "@/manual/pin";
 import { MIDNIGHT_AT, REHEARSAL_MS, type MidnightState } from "./midnight";
 import { applyReaction, duetTime, emptyReaction, isLive, parseReaction, partOf, tendReaction, viewReaction, type Body, type ReactionCommand } from "./reactions";
 import { PARTNER_TIMEOUT_MS } from "./world";
@@ -307,7 +308,7 @@ export class DemoServer {
       case "/api/world/show": {
         if (!this.manualReview || role !== "host") return json({}, 403);
         if (method === "GET") return json({configured:this.previewCode !== null});
-        if (typeof body.code !== "string" || body.code.length < 8) return json({},400);
+        if (!validShowCode(body.code)) return json({},400);
         if (body.action === "setup" && !this.previewCode) {
           this.previewCode = body.code;
           return json({configured:true},201);
