@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:">
+<title>Somewhere With You · Midnight Hill</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#241c37;color:#fff3df;font:600 14px system-ui;overflow:hidden}
+#world{position:fixed;inset:0;touch-action:none}canvas{image-rendering:pixelated}
+header,footer{position:fixed;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:5px;background:#241c37ed;border:1px solid #ffffff35;border-radius:18px;align-items:center;max-width:98vw;box-shadow:0 4px 12px #150e2944}
+header{top:max(9px,env(safe-area-inset-top))}footer{bottom:max(9px,env(safe-area-inset-bottom));flex-wrap:wrap;justify-content:center;width:max-content}
+button,select{border:none;border-radius:12px;color:inherit;font:inherit;padding:0 12px;min-width:44px;height:44px;background:#413455;cursor:pointer;touch-action:manipulation}
+button[aria-pressed=true],button:active{background:#ffd4aa;color:#332239}
+#hint{position:fixed;bottom:80px;left:50%;transform:translateX(-50%);width:max-content;max-width:95vw;text-align:center;background:#201835d9;border-radius:14px;padding:5px 12px;font-size:12px;pointer-events:none}
+@media(max-width:650px){button,select{padding:0 9px;font-size:13px}footer{width:min(340px,98vw)}#hint{bottom:125px}}
+@media(max-height:470px){#hint{display:none}footer,header{padding:3px}header{top:3px}footer{bottom:3px}}
+</style>
+<div id="world"></div><header aria-label="Painter"><button>Original</button><button>M015</button><button aria-pressed="true">M016</button><button id="zoom">Close</button></header>
+<div id="hint">Tap the grass to move · Pick a pose or replay</div>
+<footer><select aria-label="Animation"></select><button id="face">Front</button><button id="hug">Hug</button><button id="wave">Wave</button><button id="pause">Pause</button><button id="replay">Replay</button><button id="light">Dusk</button></footer>
+<script>/*bundle*/</script></html>
