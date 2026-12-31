@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { share } from "@/m018/shelter";
+import { gripOffset, share } from "@/m018/shelter";
 import { clearStep, route } from "@/m018/trail";
 import { nearestFree } from "@/game/rooms";
 it("holds a shared canopy across threshold jitter", () => {
@@ -32,5 +32,21 @@ it("routes the cat around the fountain and to shelter", () => {
       p = next;
     }
     expect([p.x, p.y]).toEqual([goal.x, goal.y]);
+  }
+});
+
+it("keeps the shared handle between facing players on either side", () => {
+  for (const side of [-1, 1]) {
+    const dir = side < 0 ? "left" : "right";
+    for (const pose of ["idle0", "idle1", "blink", "walk1", "sit0"]) {
+      const frame = dir + "-" + pose;
+      for (let gap = 14; gap < 30; gap++) {
+        const reach = side * gripOffset(frame, gap * side, true, -side);
+        expect(reach).toBeGreaterThanOrEqual(7);
+        expect(reach).toBeLessThanOrEqual(Math.min(gap - 7, 10));
+      }
+      expect(gripOffset(frame, -19 * side, true, -side)).toBe(8 * side);
+      expect(gripOffset(frame, 45 * side, false, -side)).toBe(8 * side);
+    }
   }
 });
