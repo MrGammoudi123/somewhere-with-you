@@ -10,7 +10,8 @@ import type { Dir, PartnerState } from "@/game/bridge";
 import { perform, lengthOf, type Kind } from "@/game/choreography";
 import { SHOP_DEMO_SPAWN } from "@/game/gallery";
 import { alongRoute, walkPath, WALK_SPEED } from "@/game/reaction-plan";
-import { LOVE_SEATS, nearestFree, roomAt, ROOMS } from "@/game/rooms";
+import {apply as resolveActivity,emptyState as newActivities} from "@/m018/state";
+import { blocked, LOVE_SEATS, nearestFree, roomAt, ROOMS } from "@/game/rooms";
 import { errText, T } from "@/i18n/tn";
 import { applyAct, emptyWorld, other, viewFor, type Act, type Role } from "./activities";
 import { aiBookshopGoal, applyBookshop, applyBookshopOnce, atStation, emptyBookshop, tickBookshop, viewBookshop, type BookshopCmd, type BookshopState } from "./bookshop";
@@ -59,6 +60,7 @@ export class DemoServer {
   private screen: CinemaState = emptyCinema();
   private shop: BookshopState = emptyBookshop(Date.now());
   private reaction = emptyReaction();
+  private activities=newActivities();
   private m012 = emptyLive(Date.now());
   private m014 = { host: emptyProgress(), guest: emptyProgress() };
   private words: Words = {};
@@ -251,6 +253,12 @@ export class DemoServer {
         }
         return json(viewM014({ content: story, role, now, eventAt: this.eventAt, me: this.m014[role], mate: this.m014[other(role)], words: this.words }));
       }
+      case "/api/world/m018": {
+        const result=resolveActivity(this.activities,body,role,{now,me:{...me,online:true},partner:{...mate,online},walkable:(x,y)=>!blocked({x,y})});
+        if(!result.ok)return json({code:result.code},409);
+        this.activities=result.state;
+        return json(result);
+      }
       case "/api/world/m012": {
         if (method === "GET") {
           if (url.searchParams.get("part") === "lines") return json({ lines: { flower: "A little thing (demo).", answer: "Always (demo).", sunrise: eligible ? "Good morning (demo)." : "" } });
@@ -314,6 +322,7 @@ export class DemoServer {
           filmSince:this.screen.show && this.screen.playing ? this.screen.startedAt : null,
           saleAt:this.shop.lastEvent?.kind === "cash" ? this.shop.lastEvent.at : null},role) ?? this.m012;
         return json({
+          ...(body.m018===this.activities.rev?{}:{m018:this.activities}),
           ...(body.m012 === this.m012.rev ? {} : {m012:this.m012}),
           t: now, t1: now, t2: now, partner, messages: this.chat.filter((m) => m.id > (body.sinceMsg ?? 0)).map((m) => ({ id: m.id, text: m.text, at: m.at, mine: m.by === role })), interactions: [], midnight: this.midnight(), rev: this.rev,
           ...(body.rev === this.rev ? {} : { world: viewFor(this.world, role) }),

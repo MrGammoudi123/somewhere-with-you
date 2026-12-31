@@ -33,6 +33,7 @@ const SONG_BEAT = 0.8;
 
 class Audio {
   music = false;
+  surfaceStep?:()=>boolean;
   sfxOn = true;
   private ctx: AudioContext | null = null;
   private out!: GainNode;
@@ -146,7 +147,7 @@ class Audio {
     if (!this.sfxOn || !this.ctx || this.ctx.state !== "running") return;
     const t = this.ctx.currentTime + 0.005, o = this.out;
     switch (k) {
-      case "step": this.hiss(t, 0.05, 0.035, 700 + Math.random() * 500, 1.2); break;
+      case "step": if(this.surfaceStep?.())break; this.hiss(t, 0.05, 0.035, 700 + Math.random() * 500, 1.2); break;
       case "tap": this.tone(420 + Math.random() * 80, t, 0.07, 0.1, "triangle", o); this.hiss(t, 0.04, 0.05, 1800); break;
       case "done": [72, 76, 79].forEach((n, i) => this.tone(midi(n), t + i * 0.08, 0.28, 0.11, "triangle", o)); break;
       case "pop": this.tone(520, t, 0.09, 0.09, "sine", o, 1.6); break;
