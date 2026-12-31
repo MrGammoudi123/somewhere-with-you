@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/unseal-release.mjs && node scripts/apply-m010.mjs && node scripts/apply-m013.mjs && node scripts/apply-m016.mjs && next build && node scripts/verify-m016.mjs",
+    "build": "node scripts/unseal-release.mjs && node scripts/apply-m010.mjs && node scripts/apply-m013.mjs && node scripts/apply-m016.mjs && node scripts/apply-m017.mjs && next build && node scripts/verify-m016.mjs && node scripts/verify-m017.mjs",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit"
