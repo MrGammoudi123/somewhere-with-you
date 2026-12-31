@@ -24,11 +24,11 @@ export function adapt(file,s){
       s='import { MOMENTS } from "@/m017/actions";\n'+s;break;
     case "confidential/client/companion.ts":
       replace('import { KH, kidTexture, type Growth, type KidPose } from "./art";','import { KH, type Growth, type KidPose } from "./art";');
-      replace('pose: KidPose = "stand";','pose: Frame = "stand"; m17Detail?: Detail;');
-      replace('kidTexture(this.host.scene, looks, g, this.pose, this.dir, this.cream)','textureM017(this.host.scene, looks, g, this.pose, this.dir, this.cream, this.m17Detail ?? ordinaryDetail(this.pose, time))');
-      inject('private extras: Record<string, Phaser.GameObjects.Image> = {};','\n  private m17: LiveMoments;\n  clearMoments() { this.m17.clear(); this.kid.m17Detail = undefined; }');
+      replace('pose: KidPose = "stand";','pose: KidPose = "stand"; m17Frame?: Frame; m17Detail?: Detail;');
+      replace('kidTexture(this.host.scene, looks, g, this.pose, this.dir, this.cream)','textureM017(this.host.scene, looks, g, this.m17Frame ?? this.pose, this.dir, this.cream, this.m17Detail ?? ordinaryDetail(this.m17Frame ?? this.pose, time))');
+      inject('private extras: Record<string, Phaser.GameObjects.Image> = {};','\n  private m17: LiveMoments;\n  clearMoments() { this.m17.clear(); this.kid.m17Detail = undefined; this.kid.m17Frame = undefined; }');
       inject('constructor(private host: SceneHost, public kid: Kid, private actors: Record<Role, Actor>) {','\n    this.m17 = new LiveMoments(host.scene, host.bridge, host.looks);');
-      replace('const k = this.kid, b = this.host.bridge, cat = this.host.cat;','const k = this.kid, b = this.host.bridge, cat = this.host.cat;\n    this.m17.begin(); k.m17Detail = undefined;');
+      replace('const k = this.kid, b = this.host.bridge, cat = this.host.cat;','const k = this.kid, b = this.host.bridge, cat = this.host.cat;\n    this.m17.begin(); k.m17Detail = undefined; k.m17Frame = undefined;');
       replace('if (act) this.perform(act.kind, act.by, now - act.at, g, time, dt, (o) => (catOrder = o), act.id);',`if (act && isMoment(act.kind)) {
       this.fading = null; this.mood = null;
       const a = this.who(act.by), mate = this.who(act.by === "host" ? "guest" : "host");
@@ -50,7 +50,7 @@ export function adapt(file,s){
       else if (s.family.carry === target) this.m17.contact(k, person, target, "carry");
     }
     this.m17.light(k, now);`);
-      replace('k.pose = `walk${Math.floor(time / (speed > 45 ? 95 : 150)) % 4}` as KidPose;', 'k.pose = `${speed > 45 ? "run" : "walk"}${Math.floor(time / (speed > 45 ? 95 : 150)) % 4}` as Frame;');
+      replace('k.pose = `walk${Math.floor(time / (speed > 45 ? 95 : 150)) % 4}` as KidPose;', 'k.pose = `walk${Math.floor(time / (speed > 45 ? 95 : 150)) % 4}` as KidPose; if (speed > 45) k.m17Frame = `run${Math.floor(time / 95) % 4}` as Frame;');
       replace('if (k.pose === "sleep") {\n      if (roomAt(cat)?.id !== "home-in")','if (k.pose === "sleep" && roomAt(k)?.id === "home-in") {\n      if (roomAt(cat)?.id !== "home-in")');
       replace('destroy() { this.kid.destroy(); for (const e of Object.values(this.extras)) e.destroy(); }','destroy() { this.m17.destroy(); this.kid.destroy(); for (const e of Object.values(this.extras)) e.destroy(); }');
       s='import { isMoment } from "@/m017/actions";\nimport { LiveMoments, ordinaryDetail } from "@/m017/live";\nimport { kidTexture as textureM017, type Detail } from "@/m017/art";\nimport type { Frame } from "@/m016/painter";\n'+s;break;

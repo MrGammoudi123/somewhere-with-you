@@ -2,13 +2,14 @@ import type Phaser from "phaser";
 import type {GameBridge,Dir} from "@/game/bridge";
 import {blocked,roomAt,type Point} from "@/game/rooms";
 import {getPrefs} from "@/lib/prefs";
-import type {Frame,Growth,Looks} from "@/m016/painter";
+import type {Frame,KidPose,Growth,Looks} from "@/m016/painter";
+import {legacy} from "@/m016/motion";
 import {Life,distance,safe,type Choice,type Person} from "./life";
 import type {Detail,Accent} from "./art";
 import { choiceFor, type Moment } from "./actions";
 type Role="guest"|"host";
 type Adult=Person&{online:boolean};
-type Body=Point&{pose:Frame;dir:Dir;lift:number;visible:boolean;alpha:number;depthBias:number;m17Detail?:Detail};
+type Body=Point&{pose:KidPose;m17Frame?:Frame;dir:Dir;lift:number;visible:boolean;alpha:number;depthBias:number;m17Detail?:Detail};
 type Accepted={id:number;kind:Moment;by:Role;at:number};
 const response:Record<string,Choice>={sad:"Comfort",heart:"Shy",flower:"Shy",wave:"Wave",laugh:"Laugh",sleepy:"Rest",sparkle:"Catch a star"};
 const quiet=()=>getPrefs().calm||window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -87,7 +88,7 @@ export class LiveMoments {
   private apply(k:Body,a:Adult,other:Adult,dt:number,role:Role){
     const life=this.life!,look=life.tick(dt,a,other.online?other:undefined,quiet());
     if(blocked(life.p)||roomAt(life.p)!==roomAt(a))return false;
-    Object.assign(k,{x:life.p.x,y:life.p.y,dir:life.dir,pose:look.frame,lift:life.lift,alpha:1,depthBias:0,m17Detail:look.detail});
+    Object.assign(k,{x:life.p.x,y:life.p.y,dir:life.dir,pose:legacy(look.frame),m17Frame:look.frame,lift:life.lift,alpha:1,depthBias:0,m17Detail:look.detail});
     this.mode=life.mode;
     if(roomAt(k)!==roomAt(this.b.local))return true;
     const x=Math.round(k.x),y=Math.round(k.y-k.lift),t=life.phase%3100;
