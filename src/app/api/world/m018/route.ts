@@ -3,10 +3,12 @@ import { db } from "@/db";
 import { players, presence } from "@/db/schema";
 import { blocked } from "@/game/rooms";
 import { T } from "@/i18n/tn";
+import { releaseRows } from "@/manual/release";
 import { getMe } from "@/lib/auth";
 import { crossSite, refused } from "@/lib/guard";
 import { PARTNER_TIMEOUT_MS } from "@/lib/world";
 import { locked } from "@/m018/server";
+import { releasedAt } from "@/manual/release";
 import { quietWindow } from "@/m018/weather";
 import { apply, type Cmd, type Place, type Role } from "@/m018/state";
 
@@ -17,7 +19,7 @@ export async function POST(req: Request) {
   if (crossSite(req)) return refused();
   const me = await getMe();
   if (!me) return json({ error: T.err.unauthorized }, 401);
-  if (quietWindow(Date.now())) return json({ code: "place" }, 423);
+  if (quietWindow(Date.now(), releasedAt(await releaseRows()))) return json({ code: "place" }, 423);
   const text = await req.text().catch(() => "");
   if (text.length > 8000) return json({ code: "bad" }, 413);
   let cmd: Cmd | null = null;

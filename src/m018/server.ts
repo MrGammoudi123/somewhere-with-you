@@ -9,6 +9,7 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { worldState } from "@/db/schema";
 import { emptyState, M018_DOC, M018_KEY, readState, type State } from "./state";
+import { releasedAt } from "@/manual/release";
 import { quietWindow } from "./weather";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -26,7 +27,7 @@ export async function locked<T>(run: (state: State, save: (next: State) => Promi
 
 /** Never writes and never throws: M018 must not be able to stop presence or chat. */
 export async function m018Sync(rows: { key: string; value: unknown }[], has: unknown): Promise<{ m018?: State }> {
-  if (quietWindow(Date.now())) return {};
+  if (quietWindow(Date.now(), releasedAt(rows))) return {};
   const rev = (rows.find((r) => r.key === M018_KEY)?.value as { rev?: number } | undefined)?.rev;
   // A tab loaded before M018 sends no revision and has nothing to show it with.
   if (rev === undefined || typeof has !== "number" || has === rev) return {};

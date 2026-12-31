@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { worldState } from "@/db/schema";
 import { GALLERY_FRAMES } from "@/game/gallery";
 import { T } from "@/i18n/tn";
+import { releaseRows } from "@/manual/release";
 import { getMe } from "@/lib/auth";
 import { galleryUnlocked } from "@/lib/midnight-server";
 import { crossSite, refused } from "@/lib/guard";
@@ -22,7 +23,7 @@ type Memory = { caption?: string; photo?: string | null; message?: string };
 export async function GET(req: Request) {
   const me = await getMe();
   if (!me) return json({ error: T.err.unauthorized }, 401);
-  const unlocked = galleryUnlocked(req);
+  const unlocked = galleryUnlocked(req, await releaseRows());
   if (!unlocked && me.role !== "host") return json({ error: T.err.locked }, 403);
   // Same session and release checks as above; the finale does not need three photographs.
   if (req.headers.get("x-swy-part") === "letter") return json({ unlocked, message: await readLetter() });
@@ -39,7 +40,7 @@ export async function PUT(req: Request) {
   if (crossSite(req)) return refused();
   const me = await getMe();
   if (!me) return json({ error: T.err.unauthorized }, 401);
-  if (!galleryUnlocked(req) && me.role !== "host") return json({ error: T.err.locked }, 403);
+  if (!galleryUnlocked(req, await releaseRows()) && me.role !== "host") return json({ error: T.err.locked }, 403);
   const b = (await req.json().catch(() => null)) as { id?: string; caption?: unknown; photo?: unknown; message?: unknown } | null;
   const isFrame = GALLERY_FRAMES.some((f) => f.id === b?.id);
   if (!b || (!isFrame && b.id !== "finale")) return json({ error: T.err.generic }, 400);

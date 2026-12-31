@@ -91,7 +91,7 @@ export async function POST(req: Request) {
   const room = roomAt(requested);
   let correction: { x: number; y: number; dir: string } | null = null;
   if (galleryRequested) {
-    const open = galleryUnlocked(req);
+    const open = galleryUnlocked(req, rows);
     const safe = open && inGallery(requested) && (!galleryCollides(requested) || isSeat(requested));
     if (!safe) correction = open ? gallerySpawn(me.role as Role) : { ...GALLERY_DOOR, dir: "down" };
   }
@@ -152,7 +152,7 @@ export async function POST(req: Request) {
   const inCinema = (p: { x: number; y: number }) => roomAt(p)?.id === "cinema-in";
   const watching = inCinema(place) || (!!partnerOut?.online && inCinema(partnerOut));
   const cinema = await tendCinema(readCinema(rows.find((r) => r.key === CINEMA_KEY)?.value), watching, now.getTime());
-  const shopping = inGallery(place) || (!!partnerOut?.online && inGallery(partnerOut));
+  const shopping = galleryUnlocked(req, rows) && (inGallery(place) || (!!partnerOut?.online && inGallery(partnerOut)));
   const bookshop = shopping ? await tendBookshop(now.getTime()) : null;
   return Response.json({
     t: now.getTime(),

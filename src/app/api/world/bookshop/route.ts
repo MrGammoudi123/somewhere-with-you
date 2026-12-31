@@ -4,6 +4,7 @@ import { presence, worldState } from "@/db/schema";
 import { inGallery } from "@/game/gallery";
 import { T } from "@/i18n/tn";
 import type { Role } from "@/lib/activities";
+import { releaseRows } from "@/manual/release";
 import { getMe } from "@/lib/auth";
 import { applyBookshopOnce, atStation, BOOKSHOP_KEY, emptyBookshop, readBookshop, viewBookshop, type BookshopCmd } from "@/lib/bookshop";
 import { galleryUnlocked } from "@/lib/midnight-server";
@@ -17,7 +18,7 @@ export async function POST(req: Request) {
   if (crossSite(req)) return refused();
   const me = await getMe();
   if (!me) return json({ error: T.err.unauthorized }, 401);
-  if (!galleryUnlocked(req)) return json({ error: T.library.locked }, 403);
+  if (!galleryUnlocked(req, await releaseRows())) return json({ error: T.library.locked }, 403);
   const [pos] = await db.select().from(presence).where(eq(presence.playerId, me.id)).limit(1);
   if (!pos || !inGallery(pos)) return json({ error: T.err.far }, 409);
 

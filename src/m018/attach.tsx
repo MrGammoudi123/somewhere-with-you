@@ -14,7 +14,7 @@ import Together from "./ui";
 export function attachM018(game: Phaser.Game) {
   if (typeof window === "undefined") return;
   let living: LivingWorld | null = null, scene: Phaser.Scene | null = null, root: Root | null = null, host: HTMLDivElement | null = null;
-  const quiet = () => { const b = game.registry.get("bridge") as GameBridge | undefined; return !!b && (quietWindow(b.serverNow()) || b.finaleOpen || ("hold" in b && b.hold === true)); };
+  const quiet = () => { const b = game.registry.get("bridge") as GameBridge | undefined; return !!b && (quietWindow(b.serverNow(), b.manualEventAt) || b.finaleOpen || ("hold" in b && b.hold === true)); };
   const after = (time: number, delta: number) => {
     if (quiet()) { stop(); game.events.on("step", start); return; }
     try { living?.update(time, delta); } catch (e) { console.warn("[m018] switched off", e); stop(); }

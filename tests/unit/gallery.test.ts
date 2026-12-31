@@ -2,6 +2,7 @@ import {describe, expect, it, vi, afterEach} from "vitest";
 import {GALLERY,GALLERY_DOOR,GALLERY_EXIT,GALLERY_FRAMES,galleryActionAt,galleryCollides,gallerySpawn,inGallery} from "@/game/gallery";
 import {buildMap, collides, reachable, SPAWNS, TILE} from "@/game/map";
 import {galleryUnlocked, rehearsal, eventTime} from "@/lib/midnight-server";
+import {RELEASE} from "@/manual/release";
 import {MIDNIGHT_AT} from "@/lib/midnight";
 
 describe("M007.1 gallery geometry",()=>{
@@ -31,11 +32,16 @@ describe("M007.1 gallery geometry",()=>{
 });
 describe("M007.1 server gate",()=>{
   afterEach(()=>{vi.unstubAllEnvs();vi.useRealTimers();rehearsal().at=null;});
-  it("unlocks from server time only at the fixed Tunis event, independently of lanterns",()=>{
+  it("stays locked past Tunis midnight until the host schedules a release",()=>{
     vi.stubEnv("MIDNIGHT_REHEARSAL","false");
     vi.useFakeTimers();const req=new Request("http://127.0.0.1:3000/api/world/sync");
     vi.setSystemTime(MIDNIGHT_AT-1);expect(galleryUnlocked(req)).toBe(false);
-    vi.setSystemTime(MIDNIGHT_AT);expect(galleryUnlocked(req)).toBe(true);
+    vi.setSystemTime(MIDNIGHT_AT+86400000);expect(galleryUnlocked(req)).toBe(false);
+    const at=Date.now()+5000;
+    const rows=[{key:RELEASE,value:at}];
+    expect(galleryUnlocked(req,rows)).toBe(false);
+    vi.setSystemTime(at);expect(galleryUnlocked(req,rows)).toBe(true);
+    expect(galleryUnlocked(req,[{key:RELEASE,value:"invalid"}])).toBe(false);
   });
   it("shares the isolated rehearsal time and refuses remote requests and unstarted rehearsal",()=>{
     vi.stubEnv("MIDNIGHT_REHEARSAL","true");vi.stubEnv("DATABASE_URL","postgresql://127.0.0.1/arena_test");
@@ -44,6 +50,6 @@ describe("M007.1 server gate",()=>{
     expect(galleryUnlocked(req)).toBe(false);
     rehearsal().at=Date.now()+60000;expect(galleryUnlocked(req)).toBe(false);
     vi.setSystemTime(rehearsal().at!);expect(galleryUnlocked(req)).toBe(true);
-    expect(eventTime(new Request("https://example.com/api/world/sync"))).toBe(MIDNIGHT_AT);
+    expect(eventTime(new Request("https://example.com/api/world/sync"))).toBeNull();
   });
 });

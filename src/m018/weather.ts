@@ -19,8 +19,9 @@ export const FADE_MS = 45_000;
 /** 1 January 2027, 00:00 Africa/Tunis. Used only to keep the finale's sky clear. */
 export const FINALE_AT = MIDNIGHT_AT;
 /** Do not overlay the existing celebration or its protected chapter. */
-export const quietWindow = (now: number) => {
-  const t = now - FINALE_AT;
+export const quietWindow = (now: number, at: number | null = FINALE_AT) => {
+  if (at === null) return false;
+  const t = now - at;
   // Short transition windows only. Actual active cinematics are independently
   // observed by the client, so ordinary activities remain available tonight.
   return (t >= -15_000 && t < 90_000) || (t >= 14 * 60_000 + 55_000 && t < 16 * 60_000 + 30_000);
@@ -30,9 +31,9 @@ export const isWet = (k: Weather) => k === "rain" || k === "drizzle";
 // One shower per 100 min. A 16 min buffer on each end guarantees 32 dry
 // minutes even across the latest possible finish and earliest next start.
 export const climate = { stormChance: 0.5, breeze: 0.22, mist: 0.04, clouds: 0.1 };
-export function weatherOf(slot: number): Weather {
+export function weatherOf(slot: number, at: number | null = FINALE_AT): Weather {
   const start = slot * SLOT_MS;
-  if (start < FINALE_AT + 7200000 && start + SLOT_MS > FINALE_AT - 7200000) return "clear";
+  if (at !== null && start < at + 7200000 && start + SLOT_MS > at - 7200000) return "clear";
   const cycle = Math.floor(slot / 100);
   const t = slot - cycle * 100 - 16 - Math.floor(hash2(cycle, 11, 1811) * 61);
   const storm = hash2(cycle, 13, 1812) < climate.stormChance;
@@ -46,12 +47,12 @@ export function weatherOf(slot: number): Weather {
   return dry < climate.breeze / 0.83 ? "breeze" : dry < (climate.breeze + climate.clouds - 0.07) / 0.83 ? "clouds" : "clear";
 }
 
-export function weatherAt(ms: number) {
+export function weatherAt(ms: number, at: number | null = FINALE_AT) {
   const slot = Math.floor(ms / SLOT_MS),
     t = ms - slot * SLOT_MS,
-    kind = weatherOf(slot);
-  const prev = weatherOf(slot - 1),
-    next = weatherOf(slot + 1);
+    kind = weatherOf(slot, at);
+  const prev = weatherOf(slot - 1, at),
+    next = weatherOf(slot + 1, at);
   // Crossfade precipitation without briefly closing umbrellas mid-shower.
   let strength = 1;
   if (prev !== kind && !(isWet(prev) && isWet(kind))) strength = Math.min(strength, t / FADE_MS);
@@ -59,7 +60,7 @@ export function weatherAt(ms: number) {
   let drying = 0;
   if (!isWet(kind))
     for (let age = 1; age <= 6; age++) {
-      if (isWet(weatherOf(slot - age))) {
+      if (isWet(weatherOf(slot - age, at))) {
         drying = 1 - (age - 1 + t / SLOT_MS) / 6;
         break;
       }

@@ -72,6 +72,8 @@ export class DemoServer {
   };
   private lastAiAct = 0;
   private letter = "";
+  private manualReview = false;
+  private previewCode: string | null = null;
   private frames: Record<string, { caption: string; photo: string | null }> = Object.fromEntries(["library", "pizza", "months"].map((id) => [id, { caption: "", photo: null }]));
   private chat: { id: number; text: string; at: number; by: Role }[] = [];
   private journal: { id: number; title: string; body: string; at: number; by: Role }[] = [];
@@ -95,7 +97,11 @@ export class DemoServer {
     this.letter = "Hedha message tajriba (demo). El message el 7a9i9i mazel mkhabbi 🤍";
     try { const kept = JSON.parse(sessionStorage.getItem("swy-demo-m014") ?? "null"); if (kept) { this.m014 = kept.m014; this.words = kept.words; } } catch { /* first visit */ }
     const mid = q.get("mid");
-    if (mid === "rehearsal") { this.eventAt = Date.now() + REHEARSAL_MS; this.lit = { host: false, guest: false }; }
+    if (mid === "manual") {
+      this.manualReview = true;
+      this.eventAt = null;
+      this.lit = {host:false,guest:false};
+    } else if (mid === "rehearsal") { this.eventAt = Date.now() + REHEARSAL_MS; this.lit = { host: false, guest: false }; }
     else if (mid === "locked") { this.eventAt = Date.now() + 36 * 3_600_000; this.lit = { host: false, guest: false }; }
     if (typeof window !== "undefined" && !duo) window.addEventListener("swy-demo-partner", (e) => this.press((e as CustomEvent<DemoPress>).detail));
   }
@@ -229,7 +235,7 @@ export class DemoServer {
 
   /* ------------------------------------------------------------- requests */
 
-  private midnight(): MidnightState { return { mode: "rehearsal", realAt: MIDNIGHT_AT, eventAt: this.eventAt, serverNow: Date.now(), lit: { ...this.lit } }; }
+  private midnight(): MidnightState { return { mode: this.manualReview ? "live" : "rehearsal", realAt: MIDNIGHT_AT, eventAt: this.eventAt, serverNow: Date.now(), lit: { ...this.lit } }; }
 
   async request(role: Role, path: string, init?: RequestInit): Promise<Response> {
     if (Date.now() < this.offlineUntil) throw new TypeError("review: connection dropped");
@@ -297,7 +303,21 @@ export class DemoServer {
       case "/api/auth/login": return String(body.code ?? "").trim().length >= 4 ? json({ ok: true }) : json({ error: T.err.badCode }, 401);
       case "/api/auth/logout": return json({ ok: true });
       case "/api/me": return json({ ok: true });
+      // In-memory review only. Never accepts a real credential from the live game.
+      case "/api/world/show": {
+        if (!this.manualReview || role !== "host") return json({}, 403);
+        if (method === "GET") return json({configured:this.previewCode !== null});
+        if (typeof body.code !== "string" || body.code.length < 8) return json({},400);
+        if (body.action === "setup" && !this.previewCode) {
+          this.previewCode = body.code;
+          return json({configured:true},201);
+        }
+        if (body.action !== "launch" || body.code !== this.previewCode) return json({error:"Incorrect show password."},403);
+        this.eventAt ??= now + 5000;
+        return json(this.midnight());
+      }
       case "/api/world/midnight":
+        if (this.manualReview && method === "POST" && body.action === "start") return json({},403);
         if (method === "POST") {
           if (body.action === "start") { this.eventAt = now + REHEARSAL_MS; this.lit = { host: false, guest: false }; }
           if (body.action === "light") this.lit = this.duo ? { ...this.lit, [role]: true } : { host: true, guest: true };

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { GameBridge } from "@/game/bridge";
 import { T } from "@/i18n/tn";
 import { countdownText, estimatedNow, remainingSeconds, revealPhase, skyReached, type MidnightState, type Role } from "@/lib/midnight";
+import StartShow from "@/manual/StartShow";
 import Fireworks from "./Fireworks";
 import Icon from "./Icon";
 import { laggingSample } from "@/m011/event";
@@ -20,6 +21,7 @@ type Sample = MidnightState & { receivedAt: number };
  */
 export default function Midnight({ role, names, zone, bridge, source, quiet, hide, onSoon, onLastMinute }: { role: Role; names: Record<Role, string>; zone: string; bridge: React.RefObject<GameBridge | null>; source: React.RefObject<((m: MidnightState) => void) | null>; quiet?: boolean; hide?: boolean; onSoon?: (t: string) => void; onLastMinute?: (t: string) => void }) {
   const [sample, setSample] = useState<Sample | null>(null);
+  const [watchEvent, setWatchEvent] = useState<number | null>(null);
   const [mono, setMono] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -34,8 +36,10 @@ export default function Midnight({ role, names, zone, bridge, source, quiet, hid
   const sealed = useRef(false);
   const isSealed = useCallback(() => sealed.current, []);
   const accept = useCallback((s: MidnightState) => {
+    if (held.current?.eventAt != null && s.eventAt === null && s.mode === "live") return;
     if (s.serverNow < last.current) return; // ignore an older overlapping response
     last.current = s.serverNow;
+    if (s.mode === "live" && s.eventAt !== null && s.serverNow < s.eventAt + 16000) setWatchEvent(s.eventAt);
     const receivedAt = performance.now();
     // A long-delayed answer may still carry news about lanterns, but must not rewind the clock.
     if (laggingSample(held.current, s, receivedAt)) { setSample((p) => p && { ...p, lit: s.lit }); return; }
@@ -56,7 +60,7 @@ export default function Midnight({ role, names, zone, bridge, source, quiet, hid
   const reached = !!sample && skyReached(sample, now);
   const elapsed = reached && at !== null ? Math.max(0, now - at) : -1;
   const eventKey = sample ? sample.mode + ":" + at : "";
-  const automatic = reached && zone === "hill" && closedEvent !== eventKey;
+  const automatic = reached && (zone === "hill" || (sample?.mode === "live" && watchEvent === at && !quiet && !hide)) && closedEvent !== eventKey;
   const showing = automatic || replayAt !== null;
   const playback = replayAt !== null ? Math.max(0, mono - replayAt) : elapsed;
   const phase = revealPhase(playback);
@@ -82,6 +86,7 @@ export default function Midnight({ role, names, zone, bridge, source, quiet, hid
     const b = bridge.current;
     if (!b || !sample) return;
     b.midnight = { lit: sample.lit, celebration, nightfall };
+    b.manualEventAt = sample.eventAt;
     b.galleryUnlocked = confirmed;
     b.finaleOpen = showing;
   }, [bridge, sample, celebration, nightfall, confirmed, showing]);
@@ -130,6 +135,10 @@ export default function Midnight({ role, names, zone, bridge, source, quiet, hid
   function close() { setClosedEvent(eventKey); setReplayAt(null); }
   function replay() { setReplayAt(performance.now()); setMono(performance.now()); }
   if (!sample) return null;
+  if (sample.mode === "live" && at === null) {
+    if (role !== "host" || quiet || hide) return null;
+    return <StartShow started={s => { accept(s); bridge.current?.wake(); }} />;
+  }
 
   const seconds = at === null ? 0 : remainingSeconds(at, now), lit = sample.lit;
   // Details open by themselves where they matter; anywhere else the clock stays a small pill.

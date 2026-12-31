@@ -5,12 +5,14 @@ import { KEYS, WORLD_KEYS } from "./activities";
 import { CINEMA_KEY } from "./cinema";
 import { LIVE_KEY } from "@/m012/state";
 import { M018_KEY } from "@/m018/state";
+import { RELEASE } from "@/manual/release";
 import { LANTERN_KEYS } from "./midnight-server";
 import { REACTION_KEY } from "./reactions";
 import { OWNER_KEYS } from "./world";
 
 export const SYNC_KEYS = [...WORLD_KEYS.map((k) => KEYS[k]), LANTERN_KEYS.host, LANTERN_KEYS.guest, CINEMA_KEY, REACTION_KEY, OWNER_KEYS.host, OWNER_KEYS.guest, LIVE_KEY];
 SYNC_KEYS.push(M018_KEY);
+SYNC_KEYS.push(RELEASE);
 export type StateRow = { key: string; value: unknown; updatedAt: Date };
 
 /** The handful of small rows both clients follow. Private photos and letters are never part of it. */

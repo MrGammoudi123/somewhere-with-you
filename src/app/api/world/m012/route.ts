@@ -2,6 +2,7 @@ import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { players, presence, worldState } from "@/db/schema";
 import { T } from "@/i18n/tn";
+import { releaseRows } from "@/manual/release";
 import { getMe } from "@/lib/auth";
 import { crossSite, refused } from "@/lib/guard";
 import { galleryUnlocked } from "@/lib/midnight-server";
@@ -20,7 +21,7 @@ export async function GET(req: Request) {
   if (part === "lines") {
     // The morning's line stays on the server until the New Year has really arrived.
     const lines = privateLines();
-    return json({ lines: { ...lines, sunrise: galleryUnlocked(req) ? lines.sunrise : "" } });
+    return json({ lines: { ...lines, sunrise: galleryUnlocked(req, await releaseRows()) ? lines.sunrise : "" } });
   }
   if (part === "note") {
     // A note is read by its writer, or by the other one once it has been picked up.
@@ -50,8 +51,9 @@ export async function POST(req: Request) {
     return at ? { online: now - at.updatedAt.getTime() < PARTNER_TIMEOUT_MS, zone: at.zone, x: at.x, y: at.y } : { online: false, zone: "", x: -1e6, y: -1e6 };
   };
 
+  const eligible = galleryUnlocked(req, await releaseRows());
   const result = await locked(async (tx, live, save) => {
-    const out = apply(live, cmd, me.role as Role, { now, me: place(true), partner: place(false), eligible: galleryUnlocked(req) });
+    const out = apply(live, cmd, me.role as Role, { now, me: place(true), partner: place(false), eligible });
     if (!out.ok) return out;
     if (out.event !== "duplicate") {
       await save(out.state);

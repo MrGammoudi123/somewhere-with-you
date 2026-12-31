@@ -266,7 +266,7 @@ export class LivingWorld {
     const seen = (x: number, y: number, m = 40) => x > view.left - m && x < view.right + m && y > view.top - m && y < view.bottom + m;
     const climate = this.forced
       ? { kind: this.forced, strength: 1, heavy: Number(this.forced === "rain"), drying: 0 }
-      : weatherAt(now);
+      : weatherAt(now, this.b.manualEventAt);
     this.weather = climate;
     this.drying = climate.drying;
     // The letter always has a clear sky. (The celebration flags stay on for good, so they are not used.)

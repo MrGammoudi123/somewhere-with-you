@@ -56,6 +56,7 @@ export class GameBridge {
   partner: PartnerState | null = null;
   joystick = { x: 0, y: 0 };
   hourOverride: number | null = null;
+  manualEventAt: number | null = null;
   midnight: { lit: { host: boolean; guest: boolean }; celebration: boolean; nightfall: boolean } = {
     lit: { host: false, guest: false }, celebration: false, nightfall: false,
   };

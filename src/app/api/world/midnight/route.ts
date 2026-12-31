@@ -2,7 +2,8 @@ import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { presence, worldState } from "@/db/schema";
 import { getMe } from "@/lib/auth";
-import { MIDNIGHT_AT, REHEARSAL_MS, rehearsalAllowed, type MidnightState, type Role } from "@/lib/midnight";
+import { RELEASE } from "@/manual/release";
+import { REHEARSAL_MS, rehearsalAllowed, type MidnightState, type Role } from "@/lib/midnight";
 
 import { LANTERN_KEYS, midnightState, rehearsal } from "@/lib/midnight-server";
 import { T } from "@/i18n/tn";
@@ -13,7 +14,7 @@ export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
 async function state(req: Request): Promise<MidnightState> {
   if (rehearsalAllowed(process.env, req.url)) return midnightState(req, []);
-  return midnightState(req, await db.select({ key: worldState.key }).from(worldState).where(inArray(worldState.key, Object.values(LANTERN_KEYS))));
+  return midnightState(req, await db.select({ key: worldState.key, value: worldState.value }).from(worldState).where(inArray(worldState.key, [...Object.values(LANTERN_KEYS), RELEASE])));
 }
 export async function GET(req: Request) {
   if (!await getMe()) return json({ error: T.err.unauthorized }, 401);
@@ -33,7 +34,7 @@ export async function POST(req: Request) {
     return json(await state(req));
   }
   if (body?.action !== "light") return json({ error: T.err.generic }, 400);
-  const eventAt = isRehearsal ? rehearsal().at : MIDNIGHT_AT;
+  const eventAt = (await state(req)).eventAt;
   if (eventAt === null || Date.now() >= eventAt) return json({ error: T.err.ceremony }, 409);
   const [pos] = await db.select().from(presence).where(eq(presence.playerId, me.id));
   // Actual last synced coordinates around the central bridge, not a client zone string.

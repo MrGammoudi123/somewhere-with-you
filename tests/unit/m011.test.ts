@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyBookshop, applyBookshopOnce, emptyBookshop, tickBookshop } from "@/lib/bookshop";
 import { countdownText, estimatedNow, MIDNIGHT_AT, remainingSeconds, revealPhase, skyReached } from "@/lib/midnight";
+import { RELEASE } from "@/manual/release";
 import { galleryUnlocked, midnightState } from "@/lib/midnight-server";
 import { CONFIRM_TIMEOUT_MS, confirmDelay, Confirmer } from "@/m011/confirm";
 import { ageEventIn, AWAKE_BEFORE_MS, eventAlarm, laggingSample } from "@/m011/event";
@@ -24,8 +25,11 @@ describe("release timing table", () => {
   it.each(table)("%s: server gate open = %s", (_label, offset, open) => {
     vi.useFakeTimers();
     vi.setSystemTime(MIDNIGHT_AT + offset);
-    expect(galleryUnlocked(req)).toBe(open);
-    const s = midnightState(req, []);
+    expect(galleryUnlocked(req)).toBe(false);
+    expect(midnightState(req, []).eventAt).toBeNull();
+    const rows = [{key: RELEASE, value: MIDNIGHT_AT}];
+    expect(galleryUnlocked(req,rows)).toBe(open);
+    const s = midnightState(req, rows);
     expect(s.serverNow >= s.eventAt!).toBe(open);
     // The pill reads 00:00 only once the target has really passed.
     expect(remainingSeconds(MIDNIGHT_AT, s.serverNow) === 0).toBe(open);
