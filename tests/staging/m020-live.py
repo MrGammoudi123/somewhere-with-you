@@ -20,9 +20,10 @@ def until(p,fn,seconds=40):
  raise AssertionError("game state timeout")
 def distance(a,b):return math.hypot(a["x"]-b["x"],a["y"]-b["y"])
 with sync_playwright() as pw:
- browser=pw.chromium.launch(executable_path=os.environ["SWY_QA_CHROME"],headless=True,args=["--no-sandbox","--no-zygote","--no-proxy-server","--disable-dev-shm-usage","--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"])
- cs=[];ps=[];errs=[]
+ browsers=[];cs=[];ps=[];errs=[]
  for role,code,view in [("host","QA-HOST-TEST-2027",{"width":1000,"height":650}),("guest","QA-GUEST-TEST-2027",{"width":844,"height":390}),("sister","QA-KID-TEST-2027",{"width":390,"height":844})]:
+  browser=pw.chromium.launch(executable_path=os.environ["SWY_QA_CHROME"],headless=True,args=["--no-sandbox","--disable-setuid-sandbox","--no-zygote","--single-process","--in-process-gpu","--no-proxy-server","--disable-dev-shm-usage","--disable-webgl","--disable-site-isolation-trials","--disable-features=AudioServiceOutOfProcess,IsolateOrigins,site-per-process"])
+  browsers.append(browser)
   c=browser.new_context(viewport=view,has_touch=role!="host",is_mobile=role!="host")
   p=c.new_page();p.on("pageerror",lambda _:errs.append(1))
   p.goto(BASE+"/?probe&hour=14",wait_until="domcontentloaded")
@@ -60,4 +61,4 @@ with sync_playwright() as pw:
   until(p,lambda d:d.get("protectedSample") and not d["protectedSample"]["auto"] and d.get("child") is None,60)
   check(True,"restored companion control returns")
  check(not errs,"no browser page errors")
- browser.close()
+ for browser in browsers: browser.close()
