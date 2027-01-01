@@ -21,17 +21,33 @@ export function adaptCompanion(source) {
 
 export function plan(root, edits) {
   const sources = new Map(), failed = [];
+  const restored = existsSync(join(root, "confidential"));
   const read = (file) => sources.get(file) ?? readFileSync(join(root, file), "utf8");
-  for (const { file, before, after } of edits) {
+  for (const [index, { file, before, after }] of edits.entries()) {
     const source = read(file);
+    // Framed-cookie changes are solely for disposable previews. The restored production
+    // release owns its existing cookie policy; never change that policy just to add a role.
+    if (restored && file === "src/lib/auth.ts" && !source.includes("const framed = previewUnlocked()") &&
+        (after.includes("const framed = previewUnlocked()") || after.includes('sameSite: framed ?') || after.includes("secure: framed ?"))) continue;
     if (source.includes(after)) { sources.set(file, source); continue; }
-    if (source.split(before).length !== 2) { failed.push(file); continue; }
+    if (source.split(before).length !== 2) { failed.push(file + "#" + index); continue; }
     sources.set(file, source.replace(before, () => after));
   }
   if (existsSync(join(root, "confidential"))) {
     sources.set(COMPANION, adaptCompanion(read(COMPANION)));
     const flag = "src/m020/chapter.ts";
     sources.set(flag, read(flag).replace("CHAPTER_PRESENT: boolean = false", "CHAPTER_PRESENT: boolean = true"));
+  }
+  if (failed.some(f => f.startsWith("src/lib/auth.ts#"))) {
+    const auth = read("src/lib/auth.ts");
+    console.log("[m020] Auth structure: " + JSON.stringify({
+      functions: [...auth.matchAll(/(?:export\s+)?(?:async\s+)?function\s+(\w+)\s*\(/g)].map(m => m[1]),
+      containsReconciliation: auth.includes("pg_advisory_xact_lock"),
+      importsConfig: auth.includes("invitation-config"),
+      hasExistingSelection: auth.includes("const existing"),
+      hasResultReturn: auth.includes("return result;"),
+      metadata: { lines: auth.split("\n").length, bytes: Buffer.byteLength(auth) }
+    }));
   }
   if (failed.length) throw Error("[m020] Nothing changed. Anchors need reconciliation in: " + [...new Set(failed)].join(", "));
   return sources;
