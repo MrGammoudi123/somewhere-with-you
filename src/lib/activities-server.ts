@@ -1,3 +1,4 @@
+import { FAMILY_KEY } from "@/m020/shared";
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { worldState } from "@/db/schema";
@@ -13,6 +14,7 @@ import { OWNER_KEYS } from "./world";
 export const SYNC_KEYS = [...WORLD_KEYS.map((k) => KEYS[k]), LANTERN_KEYS.host, LANTERN_KEYS.guest, CINEMA_KEY, REACTION_KEY, OWNER_KEYS.host, OWNER_KEYS.guest, LIVE_KEY];
 SYNC_KEYS.push(M018_KEY);
 SYNC_KEYS.push(RELEASE);
+SYNC_KEYS.push(FAMILY_KEY);
 export type StateRow = { key: string; value: unknown; updatedAt: Date };
 
 /** The handful of small rows both clients follow. Private photos and letters are never part of it. */

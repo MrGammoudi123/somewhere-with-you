@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { players, presence, sessions, type Appearance } from "@/db/schema";
+import { previewUnlocked, readSisterConfig } from "@/m020/server/config";
 import { SPAWNS, TILE } from "@/game/map";
 import { hashWithSecret, invitationDiagnostics, readInvitationConfig, sessionSecret, weakInvitations } from "@/lib/invitation-config";
 
@@ -34,7 +35,7 @@ export function ensureSeeded(): Promise<void> {
       const existing = await tx.select({
         id: players.id, role: players.role, inviteHash: players.inviteHash,
       }).from(players);
-      if (existing.some((p) => p.role !== "host" && p.role !== "guest")) {
+      if (existing.some((p) => p.role !== "host" && p.role !== "guest" && p.role !== "sister")) {
         throw new Error("Unexpected player role; refusing invitation synchronization");
       }
       const result: Record<"host" | "guest", "matched" | "rotated" | "created"> = {
@@ -60,6 +61,15 @@ export function ensureSeeded(): Promise<void> {
           result[role] = "created";
         }
       }
+      // M020.1: the optional third account. Additive row, and it is locked again if its code is removed.
+      const sister = readSisterConfig(), third = existing.find((p) => p.role === "sister");
+      if (sister && !third) {
+        const [p] = await tx.insert(players).values({ role: "sister", name: sister.name, inviteHash: sister.hash, appearance: DEFAULT_APPEARANCE.guest, onboarded: true }).returning({ id: players.id });
+        await tx.insert(presence).values({ playerId: p.id, x: SPAWNS.guest.tx * TILE, y: SPAWNS.guest.ty * TILE, zone: "arrival", updatedAt: new Date(0) });
+      } else if (third && third.inviteHash !== (sister?.hash ?? "disabled")) {
+        await tx.update(players).set({ inviteHash: sister?.hash ?? "disabled" }).where(eq(players.id, third.id));
+        await tx.delete(sessions).where(eq(sessions.playerId, third.id));
+      }
       return result;
     });
     console.info("[invitations] reconciliation complete", result);
@@ -78,11 +88,14 @@ export async function createSession(playerId: number) {
   await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
   await db.insert(sessions).values({ tokenHash: hashSecret(token), playerId, expiresAt: expires });
   const jar = await cookies();
+  // Isolated previews are shown inside a frame on another site; the real world keeps "lax".
+  const framed = previewUnlocked();
   jar.set(COOKIE, token, {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: framed ? "none" : "lax",
+    partitioned: framed,
     // Secure unless somebody explicitly says otherwise for a local http run.
-    secure: process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE !== "false" : process.env.NODE_ENV === "production",
+    secure: framed ? true : process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE !== "false" : process.env.NODE_ENV === "production",
     path: "/",
     expires,
   });
@@ -97,7 +110,17 @@ export async function destroySession() {
 
 export type Me = typeof players.$inferSelect;
 
+/**
+ * The couple only. Every private route asks this, so the third account is refused by default,
+ * including routes written before it existed and routes restored from the sealed release.
+ */
 export async function getMe(): Promise<Me | null> {
+  const me = await getPlayer();
+  return me && (me.role === "host" || me.role === "guest") ? me : null;
+}
+
+/** Any signed-in member. Use only where the third account is deliberately allowed. */
+export async function getPlayer(): Promise<Me | null> {
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;
   if (!token) return null;
@@ -107,7 +130,8 @@ export async function getMe(): Promise<Me | null> {
     .innerJoin(players, eq(players.id, sessions.playerId))
     .where(and(eq(sessions.tokenHash, hashSecret(token)), gt(sessions.expiresAt, new Date())))
     .limit(1);
-  return rows[0]?.p ?? null;
+  const found = rows[0]?.p ?? null;
+  return found?.role === "sister" && !readSisterConfig() ? null : found;
 }
 
 export async function getPartner(me: Me) {

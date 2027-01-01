@@ -3,6 +3,9 @@ import type { NextConfig } from "next";
 // Isolated review builds are explicitly gated on both supported hosts.
 const review = process.env.VERCEL_ENV !== "production" && process.env.CONTEXT !== "production" && (process.env.CONTEXT === "deploy-preview" || process.env.SWY_VISUAL_PREVIEW === "true");
 
+// An isolated candidate preview of the real game (never production) may be framed too.
+const framedPreview = process.env.SWY_M020_PREVIEW === "true" && process.env.VERCEL_ENV !== "production" && process.env.CONTEXT !== "production";
+
 const nextConfig: NextConfig = {
   env: { SWY_REVIEW_BUILD: review ? "true" : "false" },
   async headers() {
@@ -12,7 +15,7 @@ const nextConfig: NextConfig = {
       { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
       { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
       // The review build is shown inside a frame by its host; the real world never is.
-      ...(review ? [] : [{ key: "X-Frame-Options", value: "SAMEORIGIN" }]),
+      ...(review || framedPreview ? [] : [{ key: "X-Frame-Options", value: "SAMEORIGIN" }]),
     ];
     return [
       { source: "/:path*", headers: common },

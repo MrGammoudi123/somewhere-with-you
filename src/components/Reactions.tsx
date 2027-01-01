@@ -7,6 +7,7 @@ import type { Role } from "@/lib/activities";
 import type { Invite } from "@/lib/reactions";
 import { INTERACT_TTL_MS } from "@/lib/world";
 import Icon, { type IconName } from "./Icon";
+import { CHILD_EMOTES } from "@/m020/shared";
 
 /** Needs the other person's yes. */
 export const TOGETHER: readonly (readonly [Kind, IconName])[] = [["hug", "hug"], ["kiss", "kiss"], ["hands", "hands"], ["dance", "dance"], ["flower", "flower"], ["comfort", "comfort"], ["laugh", "laugh"], ["five", "five"]];
@@ -29,13 +30,14 @@ function SongButton({ wide }: { wide?: boolean }) {
   );
 }
 
-type TrayProps = { mate: string; near: boolean; here: boolean; touch: boolean; onInvite: (k: Kind) => void; onSolo: (k: Solo) => void; onFar: () => void; onClose: () => void };
+type TrayProps = { mate: string; near: boolean; here: boolean; touch: boolean; onInvite: (k: Kind) => void; onSolo: (k: Solo) => void; onFar: () => void; onClose: () => void; child?: boolean; family?: React.ReactNode };
 /** Everything the two of them can do, in one place: first together, then on one's own. */
-export function ReactionTray({ mate, near, here, touch, onInvite, onSolo, onFar, onClose }: TrayProps) {
+export function ReactionTray({ mate, near, here, touch, onInvite, onSolo, onFar, onClose, child, family }: TrayProps) {
   return (
     <section id="reactions" aria-label={T.react.open} className="react-tray panel rise pointer-events-auto scroll">
       <div className="react-cols">
-        <div role="group" aria-label={T.react.together}>
+        {family}
+        {!child && <div role="group" aria-label={T.react.together}>
           <header className="react-head">
             <h2 className="pixel-font">{T.react.together}</h2>
             <p role="status" className={`react-place ${near ? "is-near" : ""}`}>{near ? T.react.near(mate) : here ? T.react.walk(mate) : T.react.away(mate)}</p>
@@ -47,11 +49,11 @@ export function ReactionTray({ mate, near, here, touch, onInvite, onSolo, onFar,
               </button>
             ))}
           </div>
-        </div>
+        </div>}
         <div role="group" aria-label={T.react.alone}>
-          <header className="react-head"><h2 className="pixel-font">{T.react.alone}</h2><SongButton wide /></header>
+          <header className="react-head"><h2 className="pixel-font">{T.react.alone}</h2>{!child && <SongButton wide />}</header>
           <div className="react-grid">
-            {ALONE.map(([k, icon]) => (
+            {ALONE.filter(([k]) => !child || (CHILD_EMOTES as readonly string[]).includes(k)).map(([k, icon]) => (
               <button key={k} className="react-tile" aria-label={T.emotes[k]} onClick={() => onSolo(k)}><Icon name={icon} size={24} /><span>{T.emotes[k]}</span></button>
             ))}
           </div>

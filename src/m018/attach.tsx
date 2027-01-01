@@ -42,9 +42,12 @@ export function attachM018(game: Phaser.Game) {
       if (process.env.SWY_REVIEW_BUILD === "true" && sky && ["clear", "breeze", "clouds", "drizzle", "rain", "mist"].includes(sky)) living.forced = sky as Weather;
       world.events.on("postupdate", after);
       world.events.once("shutdown",restart);
-      host = document.body.appendChild(document.createElement("div"));
-      root = createRoot(host);
-      root.render(createElement(Together, { bridge, world: living }));
+      // The weather is everybody's; the couple's shared activities are not offered to the third account.
+      if (!bridge.child) {
+        host = document.body.appendChild(document.createElement("div"));
+        root = createRoot(host);
+        root.render(createElement(Together, { bridge, world: living }));
+      }
     } catch (e) {
       console.warn("[m018] not added", e);
       stop();

@@ -1,5 +1,6 @@
 import { attachM010 } from "@/m010/attach";
 import { attachM018 } from "@/m018/attach";
+import { attachM020 } from "@/m020/stage";
 import Phaser from "phaser";
 import type { Appearance } from "@/db/schema";
 import { gardenFlowers, MAX_FLOWERS, other, TASK_STEPS, treeStage, tunisDay, type Role, type WorldView } from "@/lib/activities";
@@ -961,5 +962,6 @@ export function createGame(...args: Parameters<typeof createGameBeforeM010>): Re
   const game = createGameBeforeM010(...args);
   attachM010(game);
   attachM018(game);
+  attachM020(game);
   return game;
 }

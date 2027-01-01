@@ -5,6 +5,7 @@ import type { Kind } from "./choreography";
 import { BookshopLink } from "./bookshop-link";
 import { CinemaLink } from "./cinema-link";
 import { ReactionLink } from "./reaction-link";
+import { FamilyLink } from "@/m020/link";
 import type { Action, RoomId } from "./rooms";
 
 export type Dir = "up" | "down" | "left" | "right";
@@ -74,6 +75,9 @@ export class GameBridge {
   readonly cinema = new CinemaLink();
   /** Shared reactions: the invitation, the running performance, and who leads. */
   readonly reaction = new ReactionLink();
+  /** M020.1: the third player. `child` is true only on her own screen. */
+  readonly family = new FamilyLink();
+  child = false;
   /** For automated tests only (`?probe`): what this screen is showing at this instant. */
   probe: { at: number; id: number; kind: Kind | null; phase: string; t: number; me: number[]; mate: number[] | null } | null = null;
 

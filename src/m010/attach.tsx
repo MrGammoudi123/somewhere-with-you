@@ -77,6 +77,7 @@ export function attachM010(game: Phaser.Game) {
       console.warn("[m010] atmosphere not added", e);
     }
     try {
+      if (bridge.child) throw "the bed is private to the couple";
       const director = new Director(bridge.me.role, link(bridge.me.role, bridge));
       stage = new BedStage(world as ConstructorParameters<typeof BedStage>[0], bridge, director);
       host = document.body.appendChild(document.createElement("div"));
@@ -86,7 +87,7 @@ export function attachM010(game: Phaser.Game) {
       if (demo && query.has("probe")) (window as Window & { __swyBed?: unknown }).__swyBed = { director, stage, bridge };
     } catch (e) {
       failed = true;
-      console.warn("[m010] bed not attached", e);
+      if (!bridge.child) console.warn("[m010] bed not attached", e);
     }
     world.events.on("preupdate", before);
     world.events.on("postupdate", after);

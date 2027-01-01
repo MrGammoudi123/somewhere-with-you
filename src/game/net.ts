@@ -6,6 +6,7 @@ import { WATCH_SYNC_MS, type CinemaCommand, type CinemaView } from "@/lib/cinema
 import type { MidnightState } from "@/lib/midnight";
 import type { ReactionCommand, ReactionView } from "@/lib/reactions";
 import type { Dir, GameBridge, PartnerState } from "./bridge";
+import type { FamilyView } from "@/m020/shared";
 import { inGallery } from "./gallery";
 import type { Sent } from "./reaction-link";
 import { ageEventIn, eventAlarm } from "@/m011/event";
@@ -270,7 +271,7 @@ export class NetClient {
         const moving = this.bridge.local.moving || (!!p?.online && p.moving);
         if (moving) this.lastActivity = performance.now();
         if (this.bridge.local.moving) this.touched = performance.now();
-        delay = syncDelay({ moving, partnerOnline: !!p?.online, hidden: document.hidden, quietMs: performance.now() - this.lastActivity, watching, reacting: !!this.bridge.reaction.view?.ask || !!this.bridge.reaction.duet?.endAt, shopping: this.bridge.local.zone === "gallery" });
+        delay = syncDelay({ moving, partnerOnline: !!p?.online || this.bridge.family.othersOnline, hidden: document.hidden, quietMs: performance.now() - this.lastActivity, watching, reacting: !!this.bridge.reaction.view?.ask || !!this.bridge.reaction.duet?.endAt, shopping: this.bridge.local.zone === "gallery" });
       } catch (e) {
         if (e instanceof Error && e.message === "401") {
           this.h.onUnauthorized();
@@ -300,7 +301,7 @@ export class NetClient {
     let res: Response;
     let d: SyncReply & { superseded?: boolean };
     try {
-      res = await gameRequest("/api/world/sync", {
+      res = await gameRequest(this.bridge.child ? "/api/world/family" : "/api/world/sync", {
         method: "POST",
         signal: abort.signal,
         headers: { "content-type": "application/json" },
@@ -329,6 +330,8 @@ export class NetClient {
     if (d.cinema && b.cinema.apply(d.cinema)) this.lastActivity = performance.now();
     if (d.bookshop && b.bookshop.apply(d.bookshop)) this.lastActivity = performance.now();
     b.partner = d.partner;
+    const family = (d as { family?: FamilyView }).family;
+    if (family && b.family.apply(family)) this.lastActivity = performance.now();
     if (d.reaction && b.reaction.apply(d.reaction)) this.lastActivity = performance.now();
     b.onMidnight(d.midnight);
     this.eventIn = d.midnight.eventAt === null ? null : d.midnight.eventAt - d.midnight.serverNow;

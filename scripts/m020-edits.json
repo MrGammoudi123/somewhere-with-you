@@ -1,0 +1,297 @@
+[
+ {
+  "file": "src/app/api/auth/logout/route.ts",
+  "before": "import { destroySession } from \"@/lib/auth\";\n",
+  "after": "import { destroySession, getPlayer } from \"@/lib/auth\";\nimport { childLeft } from \"@/m020/server/info\";\n"
+ },
+ {
+  "file": "src/app/api/auth/logout/route.ts",
+  "before": "  if (crossSite(req)) return refused();\n",
+  "after": "  if (crossSite(req)) return refused();\n  const me = await getPlayer().catch(() => null);\n  if (me?.role === \"sister\") await childLeft(me.id);\n"
+ },
+ {
+  "file": "src/app/api/me/route.ts",
+  "before": "import { getMe, getPartner, publicPlayer } from \"@/lib/auth\";\n",
+  "after": "import { getMe, getPartner, getPlayer, publicPlayer } from \"@/lib/auth\";\nimport { childInfo } from \"@/m020/server/info\";\n"
+ },
+ {
+  "file": "src/app/api/me/route.ts",
+  "before": "export async function GET() {\n  const me = await getMe();\n  if (!me) return Response.json({ error: T.err.unauthorized }, { status: 401 });\n  const partner = await getPartner(me);\n",
+  "after": "export async function GET() {\n  const me = await getPlayer();\n  if (!me) return Response.json({ error: T.err.unauthorized }, { status: 401 });\n  if (me.role === \"sister\") return Response.json(await childInfo(me));\n  const partner = await getPartner(me);\n"
+ },
+ {
+  "file": "src/app/api/world/m012/route.ts",
+  "before": "    const at = rows.find((r) => (r.p.id === me.id) === mine)?.at;\n",
+  "after": "    // The couple's \"partner\" is never the third account.\n    const at = rows.find((r) => r.p.role !== \"sister\" && (r.p.id === me.id) === mine)?.at;\n"
+ },
+ {
+  "file": "src/app/api/world/m018/route.ts",
+  "before": "    const at = rows.find((r) => (r.p.id === me.id) === mine)?.at;\n",
+  "after": "    // The couple's \"partner\" is never the third account.\n    const at = rows.find((r) => r.p.role !== \"sister\" && (r.p.id === me.id) === mine)?.at;\n"
+ },
+ {
+  "file": "src/app/api/world/sync/route.ts",
+  "before": "import { m018Sync } from \"@/m018/server\";\n",
+  "after": "import { m018Sync } from \"@/m018/server\";\nimport { familySync } from \"@/m020/server/family\";\n"
+ },
+ {
+  "file": "src/app/api/world/sync/route.ts",
+  "before": "    ...(await m018Sync(rows, b.m018)),\n",
+  "after": "    ...(await m018Sync(rows, b.m018)),\n    ...(await familySync(rows, both, mine)),\n"
+ },
+ {
+  "file": "src/app/page.tsx",
+  "before": "import { getMe, getPartner, publicPlayer } from \"@/lib/auth\";\n",
+  "after": "import { getPartner, getPlayer, publicPlayer } from \"@/lib/auth\";\nimport { childInfo } from \"@/m020/server/info\";\n"
+ },
+ {
+  "file": "src/app/page.tsx",
+  "before": "    const me = await getMe();\n    if (!me) return { initial: null };\n",
+  "after": "    const me = await getPlayer();\n    if (!me) return { initial: null };\n    if (me.role === \"sister\") return { initial: await childInfo(me) };\n"
+ },
+ {
+  "file": "src/components/App.tsx",
+  "before": "import Intro from \"./Intro\";\n",
+  "after": "import Intro from \"./Intro\";\nimport ChildWaiting from \"@/m020/Waiting\";\n"
+ },
+ {
+  "file": "src/components/App.tsx",
+  "before": "  const [stage, setStage] = useState<Stage>(initial ? (initial.me.onboarded ? \"game\" : \"intro\") : \"gate\");\n",
+  "after": "  const [stage, setStage] = useState<Stage>(initial ? (initial.me.onboarded ? \"game\" : \"intro\") : \"gate\");\n  // M020.1: before her reveal the third account sees a calm waiting card, never the character.\n"
+ },
+ {
+  "file": "src/components/App.tsx",
+  "before": "      />\n    );\n  return <GameView info={info} onLogout={logout} onEditLook={() => setStage(\"edit\")} />;\n",
+  "after": "      />\n    );\n  if (info.child && !info.child.released) return <ChildWaiting onReady={() => window.location.reload()} onLeave={logout} />;\n  return <GameView info={info} onLogout={logout} onEditLook={() => setStage(\"edit\")} />;\n"
+ },
+ {
+  "file": "src/components/GameView.tsx",
+  "before": "import { AskCard, NowPlaying, ReactionTray, SadNudge, WaitCard } from \"./Reactions\";\n",
+  "after": "import { AskCard, NowPlaying, ReactionTray, SadNudge, WaitCard } from \"./Reactions\";\nimport { FamilyCards, FamilyNow, FamilyTray } from \"@/m020/ui\";\n"
+ },
+ {
+  "file": "src/components/GameView.tsx",
+  "before": "  position: { x: number; y: number; dir: \"up\" | \"down\" | \"left\" | \"right\" } | null;\n",
+  "after": "  position: { x: number; y: number; dir: \"up\" | \"down\" | \"left\" | \"right\" } | null;\n  /** M020.1: present only for the third account. Its role is a drawing seat; the server never trusts it. */\n  child?: { released: boolean };\n"
+ },
+ {
+  "file": "src/components/GameView.tsx",
+  "before": "  const role = info.me.role, mateRole = other(role);\n",
+  "after": "  const role = info.me.role, mateRole = other(role);\n  const child = !!info.child;\n"
+ },
+ {
+  "file": "src/components/GameView.tsx",
+  "before": "    if (info.relationship) b.syncClock(info.relationship.serverNow, 0);\n",
+  "after": "    if (info.relationship) b.syncClock(info.relationship.serverNow, 0);\n    b.child = child;\n"
+ },
+ {
+  "file": "src/components/GameView.tsx",
+  "before": "      void import(\"@/m012/stage\").then((m) => { if (!disposed) m.attachM012(running, b); });\n",
+  "after": "      if (!child) void import(\"@/m012/stage\").then((m) => { if (!disposed) m.attachM012(running, b); });\n"
+ },
+ {
+  "file": "src/components/GameView.tsx",
+  "before": "      setPartnerHere(!!b.partner?.online);\n",
+  "after": "      setPartnerHere(!!b.partner?.online);\n      if (b.child) {\n        const adults = b.family.view?.adults?.filter((a) => a.online) ?? [];\n        setPartnerHere(adults.length > 0);\n        setMate(adults.length ? adults.map((a) => a.name).join(\" & \") : \"them\");\n      }\n"
+ },
+ {
+  "file": "src/components/GameView.tsx",
+  "before": "    bridge.current?.scene?.localEmote(key);\n",
+  "after": "    bridge.current?.scene?.localEmote(key);\n    if (child && bridge.current) bridge.current.family.gesture = { kind: key, at: bridge.current.serverNow() };\n"
+ },
+ {
+  "file": "src/components/GameView.tsx",
+  "before": "    if (partnerHere && !there.current && Date.now() - arrivedAt.current > 120_000) {\n",
+  "after": "    if (!child && partnerHere && !there.current && Date.now() - arrivedAt.current > 120_000) {\n"
+ },
+ {
+  "file": "src/components/GameView.tsx",
+  "before": "  }, [partnerHere, mate, mateRole, say]);\n",
+  "after": "  }, [child, partnerHere, mate, mateRole, say]);\n"
+ },
+ {
+  "file": "src/components/GameView.tsx",
+  "before": "  if (hud.playing) context = <NowPlaying kind={hud.playing} onStop={letGo} />;\n",
+  "after": "  if (hud.playing) context = <NowPlaying kind={hud.playing} onStop={letGo} />;\n  // The third account walks the same island; the couple's things are not offered to it (the server refuses them too).\n  if (child && (a?.kind === \"spot\" || libraryDoor || (a?.kind === \"enter\" && (a.room === \"cinema-in\" || a.room === \"gallery\")))) context = null;\n"
+ },
+ {
+  "file": "src/components/GameView.tsx",
+  "before": "      <div ref={host} className=\"absolute inset-0\" />\n      {engine && <M012 bridge={engine.bridge} net={engine.net} role={role} names={names} say={say} hidden={bare || !!panel || inCinema || tray || menu || !!hud.playing} />}\n",
+  "after": "      <div ref={host} className=\"absolute inset-0\" />\n      {!child && <>\n      {engine && <M012 bridge={engine.bridge} net={engine.net} role={role} names={names} say={say} hidden={bare || !!panel || inCinema || tray || menu || !!hud.playing} />}\n      </>}\n"
+ },
+ {
+  "file": "src/components/GameView.tsx",
+  "before": "            {status === \"reconnecting\" ? T.status.reconnecting : partnerHere ? T.status.here(mate) : T.status.waiting(mate)}\n",
+  "after": "            {status === \"reconnecting\" ? T.status.reconnecting : partnerHere ? (child && mate.includes(\" & \") ? `${mate} are here` : T.status.here(mate)) : T.status.waiting(mate)}\n"
+ },
+ {
+  "file": "src/components/GameView.tsx",
+  "before": "              {info.relationship && <Item icon=\"heart\" label={T.relationship.title} onClick={() => { setMenu(false); setPanel(\"relationship\"); }} />}\n              <Item icon=\"journal\" label={T.menu.journal} onClick={() => { setMenu(false); setPanel(\"journal\"); }} />\n              {role === \"host\" && !unlocked && <Item icon=\"gift\" label={T.menu.surprise} onClick={() => { setMenu(false); setPanel(\"surprise\"); }} />}\n              <Item icon=\"chat\" label={showLog ? T.menu.chatOff : T.menu.chatOn} onClick={() => { setMenu(false); setShowLog((v) => !v); }} />\n",
+  "after": "              {!child && info.relationship && <Item icon=\"heart\" label={T.relationship.title} onClick={() => { setMenu(false); setPanel(\"relationship\"); }} />}\n              {!child && <Item icon=\"journal\" label={T.menu.journal} onClick={() => { setMenu(false); setPanel(\"journal\"); }} />}\n              {!child && role === \"host\" && !unlocked && <Item icon=\"gift\" label={T.menu.surprise} onClick={() => { setMenu(false); setPanel(\"surprise\"); }} />}\n              {!child && <Item icon=\"chat\" label={showLog ? T.menu.chatOff : T.menu.chatOn} onClick={() => { setMenu(false); setShowLog((v) => !v); }} />}\n"
+ },
+ {
+  "file": "src/components/GameView.tsx",
+  "before": "              <Item icon=\"look\" label={T.menu.look} onClick={() => { setMenu(false); onEditLook(); }} />\n",
+  "after": "              {!child && <Item icon=\"look\" label={T.menu.look} onClick={() => { setMenu(false); onEditLook(); }} />}\n"
+ },
+ {
+  "file": "src/components/GameView.tsx",
+  "before": "      {tray && <ReactionTray mate={mate} near={hud.near} here={partnerHere} touch={touch} onInvite={(k) => void invite(k)} onSolo={emote} onFar={() => say(partnerHere ? T.react.walk(mate) : T.react.away(mate))} onClose={() => setTray(false)} />}\n",
+  "after": "      {engine && !asked && !waiting && <FamilyCards bridge={engine.bridge} say={say} touch={touch} />}\n      {tray && <ReactionTray child={child} family={engine && <FamilyTray bridge={engine.bridge} say={say} onClose={() => setTray(false)} />} mate={mate} near={hud.near} here={partnerHere} touch={touch} onInvite={(k) => void invite(k)} onSolo={emote} onFar={() => say(partnerHere ? T.react.walk(mate) : T.react.away(mate))} onClose={() => setTray(false)} />}\n"
+ },
+ {
+  "file": "src/components/GameView.tsx",
+  "before": "        {inCinema && <div ref={setSlot} className=\"cine-slot flex justify-center\" />}\n",
+  "after": "        {inCinema && <div ref={setSlot} className=\"cine-slot flex justify-center\" />}\n        {engine && <FamilyNow bridge={engine.bridge} />}\n"
+ },
+ {
+  "file": "src/components/GameView.tsx",
+  "before": "        {ideas && <div className=\"hud-ideas pointer-events-auto flex max-w-md flex-wrap\">{T.chat.quick[role].map((q) => <button key={q} type=\"button\" className=\"btn btn-sm\" onClick={() => { setText(q); setIdeas(false); chatInput.current?.focus(); }}>{q}</button>)}</div>}\n        <form onSubmit={send} className=\"hud-chat pointer-events-auto flex w-full max-w-[22rem] items-center\">\n",
+  "after": "        {!child && ideas && <div className=\"hud-ideas pointer-events-auto flex max-w-md flex-wrap\">{T.chat.quick[role].map((q) => <button key={q} type=\"button\" className=\"btn btn-sm\" onClick={() => { setText(q); setIdeas(false); chatInput.current?.focus(); }}>{q}</button>)}</div>}\n        {!child && <form onSubmit={send} className=\"hud-chat pointer-events-auto flex w-full max-w-[22rem] items-center\">\n"
+ },
+ {
+  "file": "src/components/GameView.tsx",
+  "before": "          <button className=\"btn btn-icon\" aria-label={T.chat.send}><Icon name=\"send\" size={20} /></button>\n        </form>\n      </div>\n",
+  "after": "          <button className=\"btn btn-icon\" aria-label={T.chat.send}><Icon name=\"send\" size={20} /></button>\n        </form>}\n      </div>\n"
+ },
+ {
+  "file": "src/components/GameView.tsx",
+  "before": "      <Midnight role={role} names={names} zone={zoneId} bridge={bridge} source={midnight} quiet={inCinema && showing} hide={inLibrary} onSoon={inCinema ? say : undefined} onLastMinute={say} />\n",
+  "after": "      {!child && <Midnight role={role} names={names} zone={zoneId} bridge={bridge} source={midnight} quiet={inCinema && showing} hide={inLibrary} onSoon={inCinema ? say : undefined} onLastMinute={say} />}\n"
+ },
+ {
+  "file": "src/components/Reactions.tsx",
+  "before": "import Icon, { type IconName } from \"./Icon\";\n",
+  "after": "import Icon, { type IconName } from \"./Icon\";\nimport { CHILD_EMOTES } from \"@/m020/shared\";\n"
+ },
+ {
+  "file": "src/components/Reactions.tsx",
+  "before": "type TrayProps = { mate: string; near: boolean; here: boolean; touch: boolean; onInvite: (k: Kind) => void; onSolo: (k: Solo) => void; onFar: () => void; onClose: () => void };\n",
+  "after": "type TrayProps = { mate: string; near: boolean; here: boolean; touch: boolean; onInvite: (k: Kind) => void; onSolo: (k: Solo) => void; onFar: () => void; onClose: () => void; child?: boolean; family?: React.ReactNode };\n"
+ },
+ {
+  "file": "src/components/Reactions.tsx",
+  "before": "export function ReactionTray({ mate, near, here, touch, onInvite, onSolo, onFar, onClose }: TrayProps) {\n",
+  "after": "export function ReactionTray({ mate, near, here, touch, onInvite, onSolo, onFar, onClose, child, family }: TrayProps) {\n"
+ },
+ {
+  "file": "src/components/Reactions.tsx",
+  "before": "        <div role=\"group\" aria-label={T.react.together}>\n",
+  "after": "        {family}\n        {!child && <div role=\"group\" aria-label={T.react.together}>\n"
+ },
+ {
+  "file": "src/components/Reactions.tsx",
+  "before": "          </div>\n        </div>\n        <div role=\"group\" aria-label={T.react.alone}>\n          <header className=\"react-head\"><h2 className=\"pixel-font\">{T.react.alone}</h2><SongButton wide /></header>\n",
+  "after": "          </div>\n        </div>}\n        <div role=\"group\" aria-label={T.react.alone}>\n          <header className=\"react-head\"><h2 className=\"pixel-font\">{T.react.alone}</h2>{!child && <SongButton wide />}</header>\n"
+ },
+ {
+  "file": "src/components/Reactions.tsx",
+  "before": "            {ALONE.map(([k, icon]) => (\n",
+  "after": "            {ALONE.filter(([k]) => !child || (CHILD_EMOTES as readonly string[]).includes(k)).map(([k, icon]) => (\n"
+ },
+ {
+  "file": "src/game/bridge.ts",
+  "before": "import { ReactionLink } from \"./reaction-link\";\n",
+  "after": "import { ReactionLink } from \"./reaction-link\";\nimport { FamilyLink } from \"@/m020/link\";\n"
+ },
+ {
+  "file": "src/game/bridge.ts",
+  "before": "  readonly reaction = new ReactionLink();\n",
+  "after": "  readonly reaction = new ReactionLink();\n  /** M020.1: the third player. `child` is true only on her own screen. */\n  readonly family = new FamilyLink();\n  child = false;\n"
+ },
+ {
+  "file": "src/game/createGame.ts",
+  "before": "import { attachM018 } from \"@/m018/attach\";\n",
+  "after": "import { attachM018 } from \"@/m018/attach\";\nimport { attachM020 } from \"@/m020/stage\";\n"
+ },
+ {
+  "file": "src/game/createGame.ts",
+  "before": "  attachM018(game);\n",
+  "after": "  attachM018(game);\n  attachM020(game);\n"
+ },
+ {
+  "file": "src/game/net.ts",
+  "before": "import type { Dir, GameBridge, PartnerState } from \"./bridge\";\n",
+  "after": "import type { Dir, GameBridge, PartnerState } from \"./bridge\";\nimport type { FamilyView } from \"@/m020/shared\";\n"
+ },
+ {
+  "file": "src/game/net.ts",
+  "before": "        delay = syncDelay({ moving, partnerOnline: !!p?.online, hidden: document.hidden, quietMs: performance.now() - this.lastActivity, watching, reacting: !!this.bridge.reaction.view?.ask || !!this.bridge.reaction.duet?.endAt, shopping: this.bridge.local.zone === \"gallery\" });\n",
+  "after": "        delay = syncDelay({ moving, partnerOnline: !!p?.online || this.bridge.family.othersOnline, hidden: document.hidden, quietMs: performance.now() - this.lastActivity, watching, reacting: !!this.bridge.reaction.view?.ask || !!this.bridge.reaction.duet?.endAt, shopping: this.bridge.local.zone === \"gallery\" });\n"
+ },
+ {
+  "file": "src/game/net.ts",
+  "before": "      res = await gameRequest(\"/api/world/sync\", {\n",
+  "after": "      res = await gameRequest(this.bridge.child ? \"/api/world/family\" : \"/api/world/sync\", {\n"
+ },
+ {
+  "file": "src/game/net.ts",
+  "before": "    b.partner = d.partner;\n",
+  "after": "    b.partner = d.partner;\n    const family = (d as { family?: FamilyView }).family;\n    if (family && b.family.apply(family)) this.lastActivity = performance.now();\n"
+ },
+ {
+  "file": "src/lib/activities-server.ts",
+  "before": "import { and, eq, inArray, lte, sql } from \"drizzle-orm\";\n",
+  "after": "import { FAMILY_KEY } from \"@/m020/shared\";\nimport { and, eq, inArray, lte, sql } from \"drizzle-orm\";\n"
+ },
+ {
+  "file": "src/lib/activities-server.ts",
+  "before": "SYNC_KEYS.push(RELEASE);\n",
+  "after": "SYNC_KEYS.push(RELEASE);\nSYNC_KEYS.push(FAMILY_KEY);\n"
+ },
+ {
+  "file": "src/lib/auth.ts",
+  "before": "import { players, presence, sessions, type Appearance } from \"@/db/schema\";\n",
+  "after": "import { players, presence, sessions, type Appearance } from \"@/db/schema\";\nimport { previewUnlocked, readSisterConfig } from \"@/m020/server/config\";\n"
+ },
+ {
+  "file": "src/lib/auth.ts",
+  "before": "      if (existing.some((p) => p.role !== \"host\" && p.role !== \"guest\")) {\n",
+  "after": "      if (existing.some((p) => p.role !== \"host\" && p.role !== \"guest\" && p.role !== \"sister\")) {\n"
+ },
+ {
+  "file": "src/lib/auth.ts",
+  "before": "        }\n      }\n      return result;\n",
+  "after": "        }\n      }\n      // M020.1: the optional third account. Additive row, and it is locked again if its code is removed.\n      const sister = readSisterConfig(), third = existing.find((p) => p.role === \"sister\");\n      if (sister && !third) {\n        const [p] = await tx.insert(players).values({ role: \"sister\", name: sister.name, inviteHash: sister.hash, appearance: DEFAULT_APPEARANCE.guest, onboarded: true }).returning({ id: players.id });\n        await tx.insert(presence).values({ playerId: p.id, x: SPAWNS.guest.tx * TILE, y: SPAWNS.guest.ty * TILE, zone: \"arrival\", updatedAt: new Date(0) });\n      } else if (third && third.inviteHash !== (sister?.hash ?? \"disabled\")) {\n        await tx.update(players).set({ inviteHash: sister?.hash ?? \"disabled\" }).where(eq(players.id, third.id));\n        await tx.delete(sessions).where(eq(sessions.playerId, third.id));\n      }\n      return result;\n"
+ },
+ {
+  "file": "src/lib/auth.ts",
+  "before": "  await db.insert(sessions).values({ tokenHash: hashSecret(token), playerId, expiresAt: expires });\n  const jar = await cookies();\n  jar.set(COOKIE, token, {\n",
+  "after": "  await db.insert(sessions).values({ tokenHash: hashSecret(token), playerId, expiresAt: expires });\n  const jar = await cookies();\n  // Isolated previews are shown inside a frame on another site; the real world keeps \"lax\".\n  const framed = previewUnlocked();\n  jar.set(COOKIE, token, {\n"
+ },
+ {
+  "file": "src/lib/auth.ts",
+  "before": "    sameSite: \"lax\",\n",
+  "after": "    sameSite: framed ? \"none\" : \"lax\",\n    partitioned: framed,\n"
+ },
+ {
+  "file": "src/lib/auth.ts",
+  "before": "    secure: process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE !== \"false\" : process.env.NODE_ENV === \"production\",\n",
+  "after": "    secure: framed ? true : process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE !== \"false\" : process.env.NODE_ENV === \"production\",\n"
+ },
+ {
+  "file": "src/lib/auth.ts",
+  "before": "\nexport async function getMe(): Promise<Me | null> {\n",
+  "after": "\n/**\n * The couple only. Every private route asks this, so the third account is refused by default,\n * including routes written before it existed and routes restored from the sealed release.\n */\nexport async function getMe(): Promise<Me | null> {\n  const me = await getPlayer();\n  return me && (me.role === \"host\" || me.role === \"guest\") ? me : null;\n}\n\n/** Any signed-in member. Use only where the third account is deliberately allowed. */\nexport async function getPlayer(): Promise<Me | null> {\n"
+ },
+ {
+  "file": "src/lib/auth.ts",
+  "before": "  return rows[0]?.p ?? null;\n",
+  "after": "  const found = rows[0]?.p ?? null;\n  return found?.role === \"sister\" && !readSisterConfig() ? null : found;\n"
+ },
+ {
+  "file": "src/m010/attach.tsx",
+  "before": "    }\n    try {\n      const director = new Director(bridge.me.role, link(bridge.me.role, bridge));\n",
+  "after": "    }\n    try {\n      if (bridge.child) throw \"the bed is private to the couple\";\n      const director = new Director(bridge.me.role, link(bridge.me.role, bridge));\n"
+ },
+ {
+  "file": "src/m010/attach.tsx",
+  "before": "      console.warn(\"[m010] bed not attached\", e);\n",
+  "after": "      if (!bridge.child) console.warn(\"[m010] bed not attached\", e);\n"
+ },
+ {
+  "file": "src/m018/attach.tsx",
+  "before": "      host = document.body.appendChild(document.createElement(\"div\"));\n      root = createRoot(host);\n      root.render(createElement(Together, { bridge, world: living }));\n",
+  "after": "      // The weather is everybody's; the couple's shared activities are not offered to the third account.\n      if (!bridge.child) {\n        host = document.body.appendChild(document.createElement(\"div\"));\n        root = createRoot(host);\n        root.render(createElement(Together, { bridge, world: living }));\n      }\n"
+ }
+]

@@ -4,12 +4,14 @@ import Creator from "./Creator";
 import Gate from "./Gate";
 import GameView, { type Info } from "./GameView";
 import Intro from "./Intro";
+import ChildWaiting from "@/m020/Waiting";
 
 type Stage = "gate" | "intro" | "creator" | "game" | "edit";
 
 export default function App({ initial, notice }: { initial: Info | null; notice?: string }) {
   const [info, setInfo] = useState<Info | null>(initial);
   const [stage, setStage] = useState<Stage>(initial ? (initial.me.onboarded ? "game" : "intro") : "gate");
+  // M020.1: before her reveal the third account sees a calm waiting card, never the character.
 
   async function load(): Promise<Info | null> {
     const r = await fetch("/api/me", { cache: "no-store" });
@@ -56,5 +58,6 @@ export default function App({ initial, notice }: { initial: Info | null; notice?
         onDone={() => window.location.reload()}
       />
     );
+  if (info.child && !info.child.released) return <ChildWaiting onReady={() => window.location.reload()} onLeave={logout} />;
   return <GameView info={info} onLogout={logout} onEditLook={() => setStage("edit")} />;
 }

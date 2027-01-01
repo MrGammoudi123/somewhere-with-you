@@ -5,7 +5,8 @@ import { presence } from "@/db/schema";
 import App from "@/components/App";
 import type { Info } from "@/components/GameView";
 import { T } from "@/i18n/tn";
-import { getMe, getPartner, publicPlayer } from "@/lib/auth";
+import { getPartner, getPlayer, publicPlayer } from "@/lib/auth";
+import { childInfo } from "@/m020/server/info";
 import { relationshipInfo } from "@/lib/relationship-server";
 
 export const dynamic = "force-dynamic";
@@ -13,8 +14,9 @@ export const dynamic = "force-dynamic";
 async function load(): Promise<{ initial: Info | null; notice?: string }> {
   try {
     // Signed-out visitors cause no database work at all; invitations reconcile at sign-in.
-    const me = await getMe();
+    const me = await getPlayer();
     if (!me) return { initial: null };
+    if (me.role === "sister") return { initial: await childInfo(me) };
     const partner = await getPartner(me);
     const [pos] = await db.select().from(presence).where(eq(presence.playerId, me.id)).limit(1);
     return {

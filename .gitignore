@@ -18,3 +18,5 @@ personal/
 # Local release packages and QA captures
 /public/*.zip
 /.qa
+
+/src/m020/server/kid-bundle.generated.ts

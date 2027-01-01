@@ -18,6 +18,7 @@ import { tendReactionRow } from "@/lib/reactions-server";
 import { crossSite, refused } from "@/lib/guard";
 import { m012Sync } from "@/m012/server";
 import { m018Sync } from "@/m018/server";
+import { familySync } from "@/m020/server/family";
 import { DIRS, EMOTES, HEARTBEAT_MS, OWNER_KEYS, PARTNER_TIMEOUT_MS, POSES, ZONE_IDS } from "@/lib/world";
 
 export const dynamic = "force-dynamic";
@@ -165,6 +166,7 @@ export async function POST(req: Request) {
     midnight: midnightState(req, rows),
     ...(await m012Sync(req, rows, mine, { online: true, zone: set.zone }, partnerOut, b.m012, bookshop)),
     ...(await m018Sync(rows, b.m018)),
+    ...(await familySync(rows, both, mine)),
     rev,
     ...(b.rev === rev ? {} : { world: viewFor(readWorld(rows), me.role as Role) }),
     ...(b.crev === cinema.rev && b.cid === cinema.id ? {} : { cinema: viewCinema(cinema) }),

@@ -2,15 +2,17 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { players, presence, type Appearance } from "@/db/schema";
 import { T } from "@/i18n/tn";
-import { getMe, getPartner, publicPlayer } from "@/lib/auth";
+import { getMe, getPartner, getPlayer, publicPlayer } from "@/lib/auth";
+import { childInfo } from "@/m020/server/info";
 import { relationshipInfo } from "@/lib/relationship-server";
 import { crossSite, refused } from "@/lib/guard";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const me = await getMe();
+  const me = await getPlayer();
   if (!me) return Response.json({ error: T.err.unauthorized }, { status: 401 });
+  if (me.role === "sister") return Response.json(await childInfo(me));
   const partner = await getPartner(me);
   const [pos] = await db.select().from(presence).where(eq(presence.playerId, me.id)).limit(1);
   return Response.json({

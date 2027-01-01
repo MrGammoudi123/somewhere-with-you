@@ -30,7 +30,8 @@ export async function POST(req: Request) {
   const rows = await db.select({ p: players, at: presence }).from(players).leftJoin(presence, eq(presence.playerId, players.id));
   const now = Date.now();
   const place = (mine: boolean): Place => {
-    const at = rows.find((r) => (r.p.id === me.id) === mine)?.at;
+    // The couple's "partner" is never the third account.
+    const at = rows.find((r) => r.p.role !== "sister" && (r.p.id === me.id) === mine)?.at;
     return at ? { online: now - at.updatedAt.getTime() < PARTNER_TIMEOUT_MS, zone: at.zone, x: at.x, y: at.y } : { online: false, zone: "", x: -1e6, y: -1e6 };
   };
   const command = cmd;
