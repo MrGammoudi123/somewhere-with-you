@@ -18,11 +18,15 @@ python3 -m pip install --disable-pip-version-check --quiet --target "$WORK/pytho
 node - "$WORK" <<'JS'
 const fs=require("node:fs"),z=require("node:zlib"),path=require("node:path");
 const dir=process.argv[2];
-for(const [source,dest] of [["chromium.br","chromium"],["swiftshader.tar.br","swiftshader.tar"]]){
+for(const [source,dest] of [["chromium.br","chromium"],["swiftshader.tar.br","swiftshader.tar"],["al2023.tar.br","al2023.tar"],["fonts.tar.br","fonts.tar"]]){
  fs.writeFileSync(path.join(dir,dest),z.brotliDecompressSync(fs.readFileSync(path.join(dir,"package/bin",source))),{mode:0o755});
 }
 JS
 tar -xf "$WORK/swiftshader.tar" -C "$WORK"
+mkdir -p "$WORK/al2023" "$WORK/fonts"
+tar -xf "$WORK/al2023.tar" -C "$WORK/al2023"
+tar -xf "$WORK/fonts.tar" -C "$WORK/fonts"
+export FONTCONFIG_PATH="$WORK/fonts"
 PGB="$WORK/python/pgserver/pginstall/bin"
 export SWY_QA_PG_BIN="$PGB" SWY_QA_CHROME="$WORK/chromium"
 export LD_LIBRARY_PATH="$WORK:$WORK/python/pgserver/pginstall/lib:${LD_LIBRARY_PATH:-}" PYTHONPATH="$WORK/python"
@@ -59,8 +63,10 @@ pguser "$PGB/pg_ctl" -D "$WORK/data" -o "-p 55439 -h 127.0.0.1 -c unix_socket_di
 ./node_modules/.bin/next start -H 127.0.0.1 -p 3120 >"$WORK/server.log" 2>&1 & SERVER=$!
 for i in $(seq 1 40); do if curl -fsS http://127.0.0.1:3120/api/health >/dev/null 2>&1; then break; fi; sleep 1; done
 curl -fsS http://127.0.0.1:3120/api/health >/dev/null || { echo "[m020 qa] Local server unavailable"; exit 1; }
-if ! python3 tests/staging/m020-live.py >"$WORK/test.log" 2>&1; then
+if ! LD_LIBRARY_PATH="$WORK/al2023/lib:$LD_LIBRARY_PATH" python3 tests/staging/m020-live.py >"$WORK/test.log" 2>&1; then
   grep '^\[m020 qa\] PASS ' "$WORK/test.log" || true
+  # Print only failure category/known non-sensitive infrastructure labels.
+  grep -E '^(playwright\._impl\._errors\.[A-Za-z]+:|AssertionError:)|error while loading shared libraries|waiting for locator\("#code"\)|BrowserType.launch:|has been closed|Timeout [0-9]+ms exceeded' "$WORK/test.log" | head -8 | cut -c1-200 || true
   echo "[m020 qa] Protected three-session rehearsal failed; no release"; exit 1
 fi
 grep '^\[m020 qa\] PASS ' "$WORK/test.log"
