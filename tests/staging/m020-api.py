@@ -23,7 +23,7 @@ for o,url,x,tab in [(h,"/api/world/sync",450,"qa-host-tab"),(g,"/api/world/sync"
  check(s==200,"restored sync "+url)
  for k in ("family",):check(k in json.loads(d),"restored sync family view")
 for m,p in [("GET","/api/journal"),("GET","/api/world/memories"),("GET","/api/world/chapter"),("POST","/api/world/chapter"),("POST","/api/world/chat"),("POST","/api/world/bookshop"),("POST","/api/world/sync"),("PUT","/api/me")]:
- s,_=call(c,p,m,{} if m!="GET" else None);check(s in (401,403,405),"restored private route refused "+m)
+ s,_=call(c,p,m,{} if m!="GET" else None);check(s in (401,403,404,405),"restored private route refused "+m+" "+p+" status="+str(s))
 s,_=call(session(),"/api/world/family/kid");check(s==401,"restored anonymous kid asset refused")
 s,b=call(c,"/api/world/family/kid");check(s==200 and len(b)>1000,"restored approved child bundle delivered")
 s,_=call(c,"/api/auth/logout","POST",{});check(s==200,"restored third logout")

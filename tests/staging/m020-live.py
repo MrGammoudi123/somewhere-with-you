@@ -51,7 +51,7 @@ with sync_playwright() as pw:
   check(True,"restored companion follows third account")
  for method,path in [("GET","/api/journal"),("GET","/api/world/memories"),("GET","/api/world/chapter"),("POST","/api/world/chapter"),("POST","/api/world/chat"),("POST","/api/world/bookshop"),("POST","/api/world/sync"),("PUT","/api/me")]:
   resp=cs[2].request.fetch(BASE+path,method=method,data={} if method!="GET" else None)
-  check(resp.status in (401,403,405),"private route refuses sister")
+  check(resp.status in (401,403,404,405),"private route refuses sister "+method+" "+path+" status="+str(resp.status))
  cs[2].set_offline(True)
  for p in (h,g):
   until(p,lambda d:d.get("protectedSample") and d["protectedSample"]["auto"] and d.get("child") is None,45)

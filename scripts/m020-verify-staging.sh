@@ -65,6 +65,7 @@ for i in $(seq 1 40); do if curl -fsS http://127.0.0.1:3120/api/health >/dev/nul
 curl -fsS http://127.0.0.1:3120/api/health >/dev/null || { echo "[m020 qa] Local server unavailable"; exit 1; }
 if ! python3 tests/staging/m020-api.py >"$WORK/api.log" 2>&1; then
   grep '^\[m020 qa\] PASS ' "$WORK/api.log" || true
+  grep "^AssertionError:" "$WORK/api.log" | head -2 | cut -c1-200 || true
   echo "[m020 qa] Restored API rehearsal failed; no release"; exit 1
 fi
 grep '^\[m020 qa\] PASS ' "$WORK/api.log"
