@@ -10,7 +10,7 @@ if ! ./node_modules/.bin/vitest run tests/unit/m020-family.test.ts tests/unit/m0
 fi
 echo "[m020 qa] Unit and Bookshop regressions passed"
 WORK=$(mktemp -d /tmp/swy-stage-XXXX)
-cleanup(){ if [ -n "${SERVER:-}" ]; then kill "$SERVER" 2>/dev/null || true; fi; if [ -n "${PGB:-}" ]; then "$PGB/pg_ctl" -D "$WORK/data" stop -m fast >/dev/null 2>&1 || true; fi; rm -rf "$WORK"; }
+cleanup(){ if [ -n "${SERVER:-}" ]; then kill "$SERVER" 2>/dev/null || true; fi; if [ -n "${PGB:-}" ]; then pguser "$PGB/pg_ctl" -D "$WORK/data" stop -m fast >/dev/null 2>&1 || true; fi; rm -rf "$WORK"; }
 trap cleanup EXIT
 # Dependencies are installed into a disposable directory, not shipped with the app.
 python3 -m pip install --disable-pip-version-check --quiet --target "$WORK/python" 'pgserver==0.1.4' 'playwright==1.56.0' >"$WORK/install.log" 2>&1 || { echo "[m020 qa] Test runner unavailable"; exit 1; }
@@ -32,8 +32,26 @@ export INVITE_CODE_HOST=QA-HOST-TEST-2027 INVITE_CODE_GUEST=QA-GUEST-TEST-2027 I
 export PLAYER_HOST_NAME=QAHost PLAYER_GUEST_NAME=QAGuest PLAYER_SISTER_NAME=QAChild RELATIONSHIP_START_DATE=2026-06-01
 export SWY_M020_PREVIEW=false SWY_VISUAL_PREVIEW=false MIDNIGHT_REHEARSAL=false
 unset SWY_RELEASE_KEY_009 SWY_RELEASE_KEY_0091 SWY_M012_PRIVATE_LINES SWY_M014_PREVIEW_KEY
-"$PGB/initdb" -D "$WORK/data" -U postgres -A trust >"$WORK/db.log" 2>&1 || { echo "[m020 qa] Local test database initialization failed"; exit 1; }
-"$PGB/pg_ctl" -D "$WORK/data" -o "-p 55439 -h 127.0.0.1 -c unix_socket_directories=''" -l "$WORK/postgres.log" start >/dev/null
+# Vercel builders may run as root; postgres refuses root. Use only a disposable local account.
+pguser() {
+  if [ "$(id -u)" = 0 ]; then
+    if command -v runuser >/dev/null; then
+      runuser -u nobody -- env LD_LIBRARY_PATH="$LD_LIBRARY_PATH" "$@"
+    elif command -v setpriv >/dev/null; then
+      setpriv --reuid=65534 --regid=65534 --clear-groups env LD_LIBRARY_PATH="$LD_LIBRARY_PATH" "$@"
+    else
+      echo "[m020 qa] Non-root database runner unavailable"; return 1
+    fi
+  else
+    "$@"
+  fi
+}
+mkdir -p "$WORK/data"
+chmod 755 "$WORK"
+touch "$WORK/postgres.log"
+if [ "$(id -u)" = 0 ]; then chown -R 65534:65534 "$WORK/data" "$WORK/postgres.log"; fi
+pguser "$PGB/initdb" --no-locale --encoding=UTF8 -D "$WORK/data" -U postgres -A trust >"$WORK/db.log" 2>&1 || { echo "[m020 qa] Local test database initialization failed"; tail -8 "$WORK/db.log"; exit 1; }
+pguser "$PGB/pg_ctl" -D "$WORK/data" -o "-p 55439 -h 127.0.0.1 -c unix_socket_directories=''" -l "$WORK/postgres.log" start >/dev/null
 "$PGB/createdb" -h 127.0.0.1 -p 55439 -U postgres app_db
 ./node_modules/.bin/drizzle-kit push --schema=./src/db/schema.ts --dialect=postgresql --url="$DATABASE_URL" --force >"$WORK/schema.log" 2>&1 || { echo "[m020 qa] Synthetic schema setup failed"; exit 1; }
 # The existing approved manual release has passed. Never change the real release row.
