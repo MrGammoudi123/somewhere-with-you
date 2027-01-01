@@ -134,7 +134,7 @@ export class DemoServer {
     if (!this.shop.customers.some((c) => c.phase === "waiting" || c.phase === "browsing" || c.phase === "entering")) run({ type: "spawn_now" });
     const c = this.shop.customers.find((x) => x.phase === "waiting" || x.phase === "browsing" || x.phase === "entering");
     if (!c) return;
-    const steps: BookshopCmd[] = [{ type: "welcome", customerId: c.id }, ...c.items.map((item) => ({ type: "pick" as const, item })),
+    const steps: BookshopCmd[] = [{ type: "welcome", customerId: c.id }, ...c.items.map((item) => ({ type: "pick" as const, item, customerId: c.id })),
       ...(c.wantWrap ? [{ type: "wrap" as const, bow: "rose" as const }] : []), { type: "serve", customerId: c.id }, { type: "checkout", customerId: c.id, given: c.paid - c.total }];
     steps.forEach((cmd, i) => setTimeout(() => run(cmd), i * 1800));
   }

@@ -16,7 +16,7 @@ import { getPrefs } from "@/lib/prefs";
 import { CinemaStage } from "./cinema-stage";
 import { linkTarget, shootingStar } from "./couple";
 import { COUNTER_ANCHORS, GALLERY, SHOP_SPOTS } from "./gallery";
-import { findMatchingCustomer, ITEM_BY_ID } from "@/lib/bookshop";
+import { availableOrders, findMatchingCustomer, ITEM_BY_ID } from "@/lib/bookshop";
 import { HEART, HORIZON, makeInteriors, ROOM_LIGHT, VISTA_EXTRA, type Light } from "./interiors";
 import { LightMap } from "./light";
 import { hash2, MAP_H, MAP_W, TILE, zoneAt } from "./map";
@@ -812,12 +812,12 @@ class WorldScene extends Phaser.Scene {
         spots.push({ x: COUNTER_ANCHORS.register.x, y: 74 });
       }
       if (myHand?.items.length) {
-        const match = findMatchingCustomer(sv, myHand);
+        const match = findMatchingCustomer(sv, myHand, b.me.role);
         if (match) {
           if (match.wantWrap && !myHand.wrapped) spots.push({ x: GALLERY.x + 160, y: 100 });
           else spots.push({ x: COUNTER_ANCHORS.parcel.x, y: 84 });
         } else {
-          const need = sv.customers.find((cu) => cu.phase === "waiting" || cu.phase === "browsing");
+          const need = availableOrders(sv, b.me.role, myHand.items)[0];
           const miss = need?.items.find((id) => !myHand.items.includes(id));
           if (miss) {
             const sp = SHOP_SPOTS.find((q) => q.id === ITEM_BY_ID[miss].source);
@@ -825,7 +825,7 @@ class WorldScene extends Phaser.Scene {
           }
         }
       } else {
-        const waiting = sv.customers.find((cu) => cu.phase === "waiting" || cu.phase === "browsing");
+        const waiting = availableOrders(sv, b.me.role).find(cu => cu.phase === "waiting" || cu.phase === "browsing");
         if (waiting && (b.me.role === "guest" || !paying)) {
           const sp = SHOP_SPOTS.find((q) => q.id === ITEM_BY_ID[waiting.items[0]].source);
           if (sp) spots.push({ x: sp.x - 18, y: sp.y - 24 });

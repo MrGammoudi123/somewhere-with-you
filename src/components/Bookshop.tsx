@@ -6,6 +6,7 @@ import type { NetClient } from "@/game/net";
 import { T } from "@/i18n/tn";
 import type { Role } from "@/lib/activities";
 import {
+  availableOrders,
   CUSTOMER_BY_ID,
   DENOMS,
   findMatchingCustomer,
@@ -63,9 +64,25 @@ async function sendShop(net: React.RefObject<NetClient | null>, say: (t: string)
   else if (r.code === "already_wrapped") say(T.bookshop.alreadyWrapped);
   else if (r.code === "empty_hand") say(T.bookshop.dropEmpty);
   else if (r.code === "mismatch") say(T.bookshop.dropWrong);
+  else if (r.code === "order_taken") say(T.bookshop.orderTaken);
   else if (r.code === "funds") say(T.bookshop.noFunds);
   else say(r.error ?? T.err.generic);
   return false;
+}
+
+/** Always accessible while carrying something, including when away from the shelves. */
+export function ClearHandButton({ view, role, net, say }: Omit<ShopActionProps, "touch">) {
+  const [busy, setBusy] = useState(false);
+  const hand = view.hands[role];
+  if (!hand?.items.length) return null;
+  return <button type="button" aria-label={T.bookshop.clearHand} className="btn btn-gold pointer-events-auto !min-h-11 !px-2 text-xs whitespace-nowrap" disabled={busy}
+    onClick={async () => {
+      setBusy(true);
+      try { await sendShop(net, say, { type: "drop_hand" }, () => say(T.bookshop.handCleared)); }
+      finally { setBusy(false); }
+    }}>
+    <Icon name="release" size={14} /><span>{T.bookshop.clearHand} ({hand.items.length})</span>
+  </button>;
 }
 
 /* ----------------------------------------------------- Top compact shop HUD */
@@ -150,7 +167,8 @@ export function BookshopHud({
                 ))}
                 {c.wantWrap && <Icon name="ribbon" size={11} />}
                 <span className={c.phase === "at_register" ? "text-[#ffd27a]" : "text-[#fff3e0]/70"}>
-                  {stage}
+                  {view.hands[role]?.customerId === c.id ? T.bookshop.preparingYou :
+                    view.hands[role === "host" ? "guest" : "host"]?.customerId === c.id ? T.bookshop.preparingPartner : stage}
                 </span>
               </div>
             );
@@ -162,12 +180,7 @@ export function BookshopHud({
               <Icon key={`${id}-${i}`} name={ITEM_ICON[ITEM_BY_ID[id].icon]} size={12} />
             ))}
             {myHand.wrapped && <Icon name="ribbon" size={11} />}
-            <button
-              className="ml-1 underline text-[#fff3e0]/80 hover:text-white pointer-events-auto"
-              onClick={() => void sendShop(net, say, { type: "drop_hand" })}
-            >
-              {T.bookshop.clearHand}
-            </button>
+            <ClearHandButton view={view} role={role} net={net} say={say} />
           </div>
         )}
         {payingCount === 0 && waiting.length === 0 && (
@@ -196,32 +209,32 @@ export function ShelfDock({
 }: ShopActionProps & { spot: Extract<BookshopSpotId, "shelf-novel" | "shelf-poetry" | "shelf-journal" | "stationery"> }) {
   const shelfItems = ITEMS.filter((i) => i.source === spot);
   const myHand = view.hands[role];
-  const needed = new Set(
-    view.customers
-      .filter((c) => c.phase === "waiting" || c.phase === "browsing" || c.phase === "entering")
-      .flatMap((c) => c.items),
-  );
+  const canPick = !myHand?.wrapped && (myHand?.items.length ?? 0) < 2;
   const unwelcomed = view.customers.find((c) => c.phase === "waiting" && !c.welcomed);
 
   return (
     <Dock title={T.bookshop.shelfNames[spot]} icon={ITEM_ICON[shelfItems[0].icon]}>
       <div className="flex flex-wrap justify-center gap-1">
-        {shelfItems.map((item, idx) => {
-          const wanted = needed.has(item.id) && !(myHand?.items.includes(item.id) ?? false);
+        {shelfItems.map((item) => {
+          const target = canPick ? availableOrders(view, role, [...(myHand?.items ?? []), item.id])[0] : undefined;
+          const wanted = !!target;
           return (
             <button
               key={item.id}
               className={`btn ${wanted ? "btn-primary" : ""}`}
-              data-primary={idx === 0 || wanted ? "" : undefined}
+              data-primary={wanted ? "" : undefined}
+              disabled={!target}
+              aria-label={target ? `${item.name} — ${CUSTOMER_BY_ID[target.defId]?.name ?? "Customer"}` : item.name}
               onClick={() => {
+                if (!target) return;
                 audio.play("pickup");
-                void sendShop(net, say, { type: "pick", item: item.id });
+                void sendShop(net, say, { type: "pick", item: item.id, customerId: target.id });
               }}
             >
               <Icon name={ITEM_ICON[item.icon]} />
               <span>{item.name}</span>
               <span className="text-xs opacity-80">{formatDT(item.price)}</span>
-              {(idx === 0 || wanted) && <KeyHint touch={touch} />}
+              {wanted && <KeyHint touch={touch} />}
             </button>
           );
         })}
@@ -311,7 +324,7 @@ export function WrapDeskDock({ view, role, net, say, touch }: ShopActionProps) {
 
 export function DropCounterDock({ view, role, net, say, touch }: ShopActionProps) {
   const myHand = view.hands[role];
-  const match = findMatchingCustomer(view, myHand);
+  const match = findMatchingCustomer(view, myHand, role);
   const unwelcomed = view.customers.find((c) => c.phase === "waiting" && !c.welcomed);
 
   if (match) {

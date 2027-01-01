@@ -20,8 +20,6 @@ export async function POST(req: Request) {
   if (!me) return json({ error: T.err.unauthorized }, 401);
   if (!galleryUnlocked(req, await releaseRows())) return json({ error: T.library.locked }, 403);
   const [pos] = await db.select().from(presence).where(eq(presence.playerId, me.id)).limit(1);
-  if (!pos || !inGallery(pos)) return json({ error: T.err.far }, 409);
-
   const body = (await req.json().catch(() => null)) as (BookshopCmd & { cmdId?: unknown; x?: unknown; y?: unknown }) | null;
   if (!body || typeof body.type !== "string") return json({ error: T.err.generic }, 400);
   const { cmdId, x, y, ...rest } = body;
@@ -29,7 +27,11 @@ export async function POST(req: Request) {
   const id = typeof cmdId === "string" && cmdId.length <= 64 ? cmdId : null;
   // Where the player stands: what they just said, as long as it is inside the shop; else what was stored.
   const said = typeof x === "number" && typeof y === "number" ? { x, y } : null;
-  if (!atStation(cmd, said && inGallery(said) ? said : pos)) return json({ error: T.err.far, code: "far" }, 409);
+  // Putting back one's own items never depends on a delayed room-position update.
+  if (cmd.type !== "drop_hand" &&
+      (!pos || !inGallery(pos) || !atStation(cmd, said && inGallery(said) ? said : pos))) {
+    return json({ error: T.err.far, code: "far" }, 409);
+  }
   const role = me.role as Role;
   const now = Date.now();
 

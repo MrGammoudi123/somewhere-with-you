@@ -1,0 +1,172 @@
+[
+  {
+    "file": "src/lib/bookshop.ts",
+    "before": "export type CarriedBundle = {\n  items: ItemId[];",
+    "after": "export type CarriedBundle = {\n  /** Reserved customer for this bundle (optional for pre-upgrade saves). */\n  customerId?: string;\n  claimedAt?: number;\n  items: ItemId[];"
+  },
+  {
+    "file": "src/lib/bookshop.ts",
+    "before": "  if (changed) state.rev++;\n  return changed;\n}",
+    "after": "  // Return abandoned reservations to the shared queue without discarding carried items.\n  for (const role of [\"host\", \"guest\"] as const) {\n    const hand = state.hands[role];\n    if (hand?.customerId && (\n      !state.customers.some(c => c.id === hand.customerId && orderPending(c)) ||\n      now - (hand.claimedAt ?? 0) > 180_000\n    )) {\n      delete hand.customerId;\n      delete hand.claimedAt;\n      changed = true;\n    }\n  }\n  if (changed) state.rev++;\n  return changed;\n}"
+  },
+  {
+    "file": "src/lib/bookshop.ts",
+    "before": "| { type: \"pick\"; item: ItemId }",
+    "after": "| { type: \"pick\"; item: ItemId; customerId?: string }"
+  },
+  {
+    "file": "src/lib/bookshop.ts",
+    "before": "/** Finds the best waiting/browsing customer whose order matches what's in the player's hands. */\nexport function findMatchingCustomer(state: BookshopState, hand: CarriedBundle | null): CustomerState | null {\n  if (!hand || !hand.items.length) return null;\n  return (\n    state.customers.find(\n      (c) =>\n        (c.phase === \"waiting\" || c.phase === \"browsing\" || c.phase === \"entering\") &&\n        bundleMatches(hand.items, c.items),\n    ) ?? null\n  );\n}",
+    "after": "export function orderPending(c: CustomerState): boolean {\n  return c.phase === \"waiting\" || c.phase === \"browsing\" || c.phase === \"entering\";\n}\n\n/** Multiset subset: two copies of an item cannot fulfil an order for just one. */\nexport function itemsFitOrder(items: readonly ItemId[], order: readonly ItemId[]): boolean {\n  const remaining = [...order];\n  return items.every(item => {\n    const i = remaining.indexOf(item);\n    if (i < 0) return false;\n    remaining.splice(i, 1);\n    return true;\n  });\n}\n\n/** Both screens use the same server-owned reservation. Consume no stock until a valid pick. */\nexport function availableOrders(state: BookshopState, role: Role, items: readonly ItemId[] = []): CustomerState[] {\n  const mine = state.hands[role]?.customerId;\n  const theirs = state.hands[role === \"host\" ? \"guest\" : \"host\"]?.customerId;\n  return state.customers.filter(c => orderPending(c) && c.id !== theirs &&\n    (!mine || c.id === mine) && itemsFitOrder(items, c.items));\n}\n\n/** Finds a complete bundle for a pending order that the partner has not reserved. */\nexport function findMatchingCustomer(state: BookshopState, hand: CarriedBundle | null, role: Role): CustomerState | null {\n  if (!hand?.items.length) return null;\n  return availableOrders(state, role, hand.items).find(c => bundleMatches(hand.items, c.items)) ?? null;\n}"
+  },
+  {
+    "file": "src/lib/bookshop.ts",
+    "before": "      state.hands[role] = {\n        items: [...(hand?.items ?? []), cmd.item],\n        wrapped: false,\n        bow: hand?.bow ?? \"rose\",\n      };",
+    "after": "      const items = [...(hand?.items ?? []), cmd.item];\n      const candidates = availableOrders(state, role, items);\n      const requested = cmd.customerId ?? hand?.customerId;\n      const target = requested ? candidates.find(c => c.id === requested) : undefined;\n      // New clients bind every pick to one order; legacy free picks stay compatible,\n      // but still cannot serve another player's reserved customer.\n      if (requested && !target) return { ok: false, error: \"order_taken\" };\n      state.hands[role] = {\n        items,\n        wrapped: false,\n        bow: hand?.bow ?? \"rose\",\n        ...(target ? { customerId: target.id, claimedAt: now } : {}),\n      };"
+  },
+  {
+    "file": "src/lib/bookshop.ts",
+    "before": "state.hands[role] = { ...hand, wrapped: true, bow };",
+    "after": "state.hands[role] = { ...hand, wrapped: true, bow, ...(hand.customerId ? { claimedAt: now } : {}) };"
+  },
+  {
+    "file": "src/lib/bookshop.ts",
+    "before": "      const target = cmd.customerId\n        ? state.customers.find((c) => c.id === cmd.customerId && c.phase !== \"at_register\" && c.phase !== \"happy_leaving\")\n        : findMatchingCustomer(state, hand);\n      if (!target || !bundleMatches(hand.items, target.items)) return { ok: false, error: \"mismatch\" };",
+    "after": "      const target = cmd.customerId\n        ? availableOrders(state, role, hand.items).find(c => c.id === cmd.customerId)\n        : findMatchingCustomer(state, hand, role);\n      if (cmd.customerId && !target && state.customers.some(c => c.id === cmd.customerId &&\n          (!orderPending(c) || state.hands[role === \"host\" ? \"guest\" : \"host\"]?.customerId === c.id))) {\n        return { ok: false, error: \"order_taken\" };\n      }\n      if (!target || !bundleMatches(hand.items, target.items)) return { ok: false, error: \"mismatch\" };"
+  },
+  {
+    "file": "src/lib/bookshop.ts",
+    "before": "const match = findMatchingCustomer(state, hand);",
+    "after": "const match = findMatchingCustomer(state, hand, role);"
+  },
+  {
+    "file": "src/lib/bookshop.ts",
+    "before": "const nextNeed = state.customers.find((c) => c.phase === \"waiting\" || c.phase === \"browsing\");",
+    "after": "const nextNeed = availableOrders(state, role, hand.items)[0];"
+  },
+  {
+    "file": "src/lib/bookshop.ts",
+    "before": "const order = state.customers.find((c) => c.phase === \"waiting\");",
+    "after": "const order = availableOrders(state, role).find(c => c.phase === \"waiting\");"
+  },
+  {
+    "file": "src/components/Bookshop.tsx",
+    "before": "  CUSTOMER_BY_ID,\n  DENOMS,",
+    "after": "  availableOrders,\n  CUSTOMER_BY_ID,\n  DENOMS,"
+  },
+  {
+    "file": "src/components/Bookshop.tsx",
+    "before": "else if (r.code === \"mismatch\") say(T.bookshop.dropWrong);",
+    "after": "else if (r.code === \"mismatch\") say(T.bookshop.dropWrong);\n  else if (r.code === \"order_taken\") say(T.bookshop.orderTaken);"
+  },
+  {
+    "file": "src/components/Bookshop.tsx",
+    "before": "/* ----------------------------------------------------- Top compact shop HUD */",
+    "after": "/** Always accessible while carrying something, including when away from the shelves. */\nexport function ClearHandButton({ view, role, net, say }: Omit<ShopActionProps, \"touch\">) {\n  const [busy, setBusy] = useState(false);\n  const hand = view.hands[role];\n  if (!hand?.items.length) return null;\n  return <button type=\"button\" aria-label={T.bookshop.clearHand} className=\"btn btn-gold pointer-events-auto !min-h-11 !px-2 text-xs whitespace-nowrap\" disabled={busy}\n    onClick={async () => {\n      setBusy(true);\n      try { await sendShop(net, say, { type: \"drop_hand\" }, () => say(T.bookshop.handCleared)); }\n      finally { setBusy(false); }\n    }}>\n    <Icon name=\"release\" size={14} /><span>{T.bookshop.clearHand} ({hand.items.length})</span>\n  </button>;\n}\n\n/* ----------------------------------------------------- Top compact shop HUD */"
+  },
+  {
+    "file": "src/components/Bookshop.tsx",
+    "before": "            <button\n              className=\"ml-1 underline text-[#fff3e0]/80 hover:text-white pointer-events-auto\"\n              onClick={() => void sendShop(net, say, { type: \"drop_hand\" })}\n            >\n              {T.bookshop.clearHand}\n            </button>",
+    "after": "            <ClearHandButton view={view} role={role} net={net} say={say} />"
+  },
+  {
+    "file": "src/components/Bookshop.tsx",
+    "before": "                <span className={c.phase === \"at_register\" ? \"text-[#ffd27a]\" : \"text-[#fff3e0]/70\"}>\n                  {stage}\n                </span>",
+    "after": "                <span className={c.phase === \"at_register\" ? \"text-[#ffd27a]\" : \"text-[#fff3e0]/70\"}>\n                  {view.hands[role]?.customerId === c.id ? T.bookshop.preparingYou :\n                    view.hands[role === \"host\" ? \"guest\" : \"host\"]?.customerId === c.id ? T.bookshop.preparingPartner : stage}\n                </span>"
+  },
+  {
+    "file": "src/components/Bookshop.tsx",
+    "before": "  const needed = new Set(\n    view.customers\n      .filter((c) => c.phase === \"waiting\" || c.phase === \"browsing\" || c.phase === \"entering\")\n      .flatMap((c) => c.items),\n  );",
+    "after": "  const canPick = !myHand?.wrapped && (myHand?.items.length ?? 0) < 2;"
+  },
+  {
+    "file": "src/components/Bookshop.tsx",
+    "before": "          const wanted = needed.has(item.id) && !(myHand?.items.includes(item.id) ?? false);",
+    "after": "          const target = canPick ? availableOrders(view, role, [...(myHand?.items ?? []), item.id])[0] : undefined;\n          const wanted = !!target;"
+  },
+  {
+    "file": "src/components/Bookshop.tsx",
+    "before": "              data-primary={idx === 0 || wanted ? \"\" : undefined}\n              onClick={() => {\n                audio.play(\"pickup\");\n                void sendShop(net, say, { type: \"pick\", item: item.id });\n              }}",
+    "after": "              data-primary={wanted ? \"\" : undefined}\n              disabled={!target}\n              aria-label={target ? `${item.name} — ${CUSTOMER_BY_ID[target.defId]?.name ?? \"Customer\"}` : item.name}\n              onClick={() => {\n                if (!target) return;\n                audio.play(\"pickup\");\n                void sendShop(net, say, { type: \"pick\", item: item.id, customerId: target.id });\n              }}"
+  },
+  {
+    "file": "src/components/Bookshop.tsx",
+    "before": "{shelfItems.map((item, idx) => {",
+    "after": "{shelfItems.map((item) => {"
+  },
+  {
+    "file": "src/components/Bookshop.tsx",
+    "before": "{(idx === 0 || wanted) && <KeyHint touch={touch} />}",
+    "after": "{wanted && <KeyHint touch={touch} />}"
+  },
+  {
+    "file": "src/components/Bookshop.tsx",
+    "before": "  const match = findMatchingCustomer(view, myHand);",
+    "after": "  const match = findMatchingCustomer(view, myHand, role);"
+  },
+  {
+    "file": "src/i18n/tn.ts",
+    "before": "    clearHand: \"Put back\",",
+    "after": "    clearHand: \"Put back\",\n    handCleared: \"Items returned to the shelf.\",\n    orderTaken: \"Your partner is preparing this order, or it has already been served. Put back any extra items.\",\n    preparingYou: \"You are preparing\",\n    preparingPartner: \"Partner preparing\","
+  },
+  {
+    "file": "src/components/GameView.tsx",
+    "before": "import { BookshopHud, BookshopLedgerSection, CatDock,",
+    "after": "import { BookshopHud, BookshopLedgerSection, ClearHandButton, CatDock,"
+  },
+  {
+    "file": "src/components/GameView.tsx",
+    "before": "        <div className=\"min-w-0\">\n          {zoneInfo",
+    "after": "        <div className=\"min-w-0\">\n          {inLibrary && shopView && <div className=\"absolute left-2 top-full\"><ClearHandButton view={shopView} role={role} net={net} say={say} /></div>}\n          {zoneInfo"
+  },
+  {
+    "file": "src/game/createGame.ts",
+    "before": "import { findMatchingCustomer, ITEM_BY_ID } from \"@/lib/bookshop\";",
+    "after": "import { availableOrders, findMatchingCustomer, ITEM_BY_ID } from \"@/lib/bookshop\";"
+  },
+  {
+    "file": "src/game/createGame.ts",
+    "before": "const match = findMatchingCustomer(sv, myHand);",
+    "after": "const match = findMatchingCustomer(sv, myHand, b.me.role);"
+  },
+  {
+    "file": "src/game/createGame.ts",
+    "before": "const need = sv.customers.find((cu) => cu.phase === \"waiting\" || cu.phase === \"browsing\");",
+    "after": "const need = availableOrders(sv, b.me.role, myHand.items)[0];"
+  },
+  {
+    "file": "src/game/createGame.ts",
+    "before": "const waiting = sv.customers.find((cu) => cu.phase === \"waiting\" || cu.phase === \"browsing\");",
+    "after": "const waiting = availableOrders(sv, b.me.role).find(cu => cu.phase === \"waiting\" || cu.phase === \"browsing\");"
+  },
+  {
+    "file": "src/app/api/world/bookshop/route.ts",
+    "before": "  const [pos] = await db.select().from(presence).where(eq(presence.playerId, me.id)).limit(1);\n  if (!pos || !inGallery(pos)) return json({ error: T.err.far }, 409);\n\n  const body",
+    "after": "  const [pos] = await db.select().from(presence).where(eq(presence.playerId, me.id)).limit(1);\n  const body"
+  },
+  {
+    "file": "src/app/api/world/bookshop/route.ts",
+    "before": "  if (!atStation(cmd, said && inGallery(said) ? said : pos)) return json({ error: T.err.far, code: \"far\" }, 409);",
+    "after": "  // Putting back one's own items never depends on a delayed room-position update.\n  if (cmd.type !== \"drop_hand\" &&\n      (!pos || !inGallery(pos) || !atStation(cmd, said && inGallery(said) ? said : pos))) {\n    return json({ error: T.err.far, code: \"far\" }, 409);\n  }"
+  },
+  {
+    "file": "src/lib/bookshop.ts",
+    "before": "action: { type: \"pick\", item: missing } };\n      }\n      if (match.wantWrap",
+    "after": "action: { type: \"pick\", item: missing, customerId: match.id } };\n      }\n      if (match.wantWrap"
+  },
+  {
+    "file": "src/lib/bookshop.ts",
+    "before": "action: { type: \"pick\", item: missing } };\n      }\n      if (nextNeed.items",
+    "after": "action: { type: \"pick\", item: missing, customerId: nextNeed.id } };\n      }\n      if (nextNeed.items"
+  },
+  {
+    "file": "src/lib/bookshop.ts",
+    "before": "action: { type: \"pick\", item: first } };",
+    "after": "action: { type: \"pick\", item: first, customerId: order.id } };"
+  },
+  {
+    "file": "src/lib/demo-request.ts",
+    "before": "...c.items.map((item) => ({ type: \"pick\" as const, item }))",
+    "after": "...c.items.map((item) => ({ type: \"pick\" as const, item, customerId: c.id }))"
+  }
+]

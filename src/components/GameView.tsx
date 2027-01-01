@@ -18,7 +18,7 @@ import { clockText } from "@/lib/cinema-sync";
 import type { MidnightState } from "@/lib/midnight";
 import { INTERACT_TTL_MS } from "@/lib/world";
 import { Book, CafeStation, Deck, Decor, Dock, Fire, Garden, KeyHint } from "./Activities";
-import { BookshopHud, BookshopLedgerSection, CatDock, DropCounterDock, EyaNoteModal, RegisterDock, ShelfDock, UpgradesModal, WrapDeskDock } from "./Bookshop";
+import { BookshopHud, BookshopLedgerSection, ClearHandButton, CatDock, DropCounterDock, EyaNoteModal, RegisterDock, ShelfDock, UpgradesModal, WrapDeskDock } from "./Bookshop";
 import Cinema from "./cinema/Cinema";
 import FilmPicker from "./cinema/FilmPicker";
 import Icon, { type IconName } from "./Icon";
@@ -448,6 +448,7 @@ export default function GameView({ info, onLogout, onEditLook }: { info: Info; o
       {/* top bar */}
       <div className="hud-top pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-3 p-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <div className="min-w-0">
+          {inLibrary && shopView && <div className="absolute left-2 top-full"><ClearHandButton view={shopView} role={role} net={net} say={say} /></div>}
           {zoneInfo && !expanded && !(inCinema && showing) && !inLibrary && <div key={zone!.n} className={`zone-banner panel px-3 py-1.5 ${inCinema ? "mt-10" : ""}`}><p className="pixel-font text-base leading-tight text-[#ffe0a0]">{zoneInfo.name}</p><p lang="aeb-Latn" className="text-xs text-[#ffeedd]/85">{zoneInfo.blurb}</p></div>}
         </div>
         {inLibrary && shopView && (

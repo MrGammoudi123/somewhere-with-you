@@ -207,6 +207,9 @@ export type CustomerState = {
 };
 
 export type CarriedBundle = {
+  /** Reserved customer for this bundle (optional for pre-upgrade saves). */
+  customerId?: string;
+  claimedAt?: number;
   items: ItemId[];
   wrapped: boolean;
   bow: BowColor;
@@ -563,6 +566,18 @@ export function tickBookshop(state: BookshopState, now: number): boolean {
     changed = true;
   }
 
+  // Return abandoned reservations to the shared queue without discarding carried items.
+  for (const role of ["host", "guest"] as const) {
+    const hand = state.hands[role];
+    if (hand?.customerId && (
+      !state.customers.some(c => c.id === hand.customerId && orderPending(c)) ||
+      now - (hand.claimedAt ?? 0) > 180_000
+    )) {
+      delete hand.customerId;
+      delete hand.claimedAt;
+      changed = true;
+    }
+  }
   if (changed) state.rev++;
   return changed;
 }
@@ -570,7 +585,7 @@ export function tickBookshop(state: BookshopState, now: number): boolean {
 export type BookshopCmd =
   | { type: "toggle_open" }
   | { type: "welcome"; customerId: string }
-  | { type: "pick"; item: ItemId }
+  | { type: "pick"; item: ItemId; customerId?: string }
   | { type: "drop_hand" }
   | { type: "wrap"; bow: BowColor }
   | { type: "serve"; customerId?: string }
@@ -591,16 +606,33 @@ export function bundleMatches(carried: readonly ItemId[], needed: readonly ItemI
   return a.every((v, i) => v === b[i]);
 }
 
-/** Finds the best waiting/browsing customer whose order matches what's in the player's hands. */
-export function findMatchingCustomer(state: BookshopState, hand: CarriedBundle | null): CustomerState | null {
-  if (!hand || !hand.items.length) return null;
-  return (
-    state.customers.find(
-      (c) =>
-        (c.phase === "waiting" || c.phase === "browsing" || c.phase === "entering") &&
-        bundleMatches(hand.items, c.items),
-    ) ?? null
-  );
+export function orderPending(c: CustomerState): boolean {
+  return c.phase === "waiting" || c.phase === "browsing" || c.phase === "entering";
+}
+
+/** Multiset subset: two copies of an item cannot fulfil an order for just one. */
+export function itemsFitOrder(items: readonly ItemId[], order: readonly ItemId[]): boolean {
+  const remaining = [...order];
+  return items.every(item => {
+    const i = remaining.indexOf(item);
+    if (i < 0) return false;
+    remaining.splice(i, 1);
+    return true;
+  });
+}
+
+/** Both screens use the same server-owned reservation. Consume no stock until a valid pick. */
+export function availableOrders(state: BookshopState, role: Role, items: readonly ItemId[] = []): CustomerState[] {
+  const mine = state.hands[role]?.customerId;
+  const theirs = state.hands[role === "host" ? "guest" : "host"]?.customerId;
+  return state.customers.filter(c => orderPending(c) && c.id !== theirs &&
+    (!mine || c.id === mine) && itemsFitOrder(items, c.items));
+}
+
+/** Finds a complete bundle for a pending order that the partner has not reserved. */
+export function findMatchingCustomer(state: BookshopState, hand: CarriedBundle | null, role: Role): CustomerState | null {
+  if (!hand?.items.length) return null;
+  return availableOrders(state, role, hand.items).find(c => bundleMatches(hand.items, c.items)) ?? null;
 }
 
 export function applyBookshop(state: BookshopState, cmd: BookshopCmd, ctx: BookshopCtx): BookshopOutcome {
@@ -648,10 +680,18 @@ export function applyBookshop(state: BookshopState, cmd: BookshopCmd, ctx: Books
       const hand = state.hands[role];
       if (hand && hand.items.length >= 2) return { ok: false, error: "hands_full" };
       if (hand?.wrapped) return { ok: false, error: "already_wrapped" };
+      const items = [...(hand?.items ?? []), cmd.item];
+      const candidates = availableOrders(state, role, items);
+      const requested = cmd.customerId ?? hand?.customerId;
+      const target = requested ? candidates.find(c => c.id === requested) : undefined;
+      // New clients bind every pick to one order; legacy free picks stay compatible,
+      // but still cannot serve another player's reserved customer.
+      if (requested && !target) return { ok: false, error: "order_taken" };
       state.hands[role] = {
-        items: [...(hand?.items ?? []), cmd.item],
+        items,
         wrapped: false,
         bow: hand?.bow ?? "rose",
+        ...(target ? { customerId: target.id, claimedAt: now } : {}),
       };
       emit(state, { kind: "pick", by: role, text: ITEM_BY_ID[cmd.item].tn, item: cmd.item }, now);
       state.rev++;
@@ -668,7 +708,7 @@ export function applyBookshop(state: BookshopState, cmd: BookshopCmd, ctx: Books
       const hand = state.hands[role];
       if (!hand || !hand.items.length) return { ok: false, error: "empty_hand" };
       const bow: BowColor = cmd.bow === "gold" || cmd.bow === "blue" ? cmd.bow : "rose";
-      state.hands[role] = { ...hand, wrapped: true, bow };
+      state.hands[role] = { ...hand, wrapped: true, bow, ...(hand.customerId ? { claimedAt: now } : {}) };
       emit(state, { kind: "wrap", by: role, text: bow }, now);
       state.rev++;
       return { ok: true, event: "wrap" };
@@ -678,8 +718,12 @@ export function applyBookshop(state: BookshopState, cmd: BookshopCmd, ctx: Books
       const hand = state.hands[role];
       if (!hand || !hand.items.length) return { ok: false, error: "empty_hand" };
       const target = cmd.customerId
-        ? state.customers.find((c) => c.id === cmd.customerId && c.phase !== "at_register" && c.phase !== "happy_leaving")
-        : findMatchingCustomer(state, hand);
+        ? availableOrders(state, role, hand.items).find(c => c.id === cmd.customerId)
+        : findMatchingCustomer(state, hand, role);
+      if (cmd.customerId && !target && state.customers.some(c => c.id === cmd.customerId &&
+          (!orderPending(c) || state.hands[role === "host" ? "guest" : "host"]?.customerId === c.id))) {
+        return { ok: false, error: "order_taken" };
+      }
       if (!target || !bundleMatches(hand.items, target.items)) return { ok: false, error: "mismatch" };
 
       target.wrapped = hand.wrapped;
@@ -881,12 +925,12 @@ export function aiBookshopGoal(
 
   // AI Eya (when player plays as Iheb): welcomes, fetches items from shelves, wraps at desk, drops parcel!
   if (hand && hand.items.length) {
-    const match = findMatchingCustomer(state, hand);
+    const match = findMatchingCustomer(state, hand, role);
     if (match) {
       if (hand.items.length < match.items.length) {
         const missing = match.items.find((id) => !hand.items.includes(id)) ?? match.items[0];
         const pt = SHOP_WAYPOINTS.browse[ITEM_BY_ID[missing].source];
-        return { target: pt, dir: "left", action: { type: "pick", item: missing } };
+        return { target: pt, dir: "left", action: { type: "pick", item: missing, customerId: match.id } };
       }
       if (match.wantWrap && !hand.wrapped) {
         return { target: { x: SHOP_WAYPOINTS.browse.stationery.x + 42, y: 150 }, dir: "up", action: { type: "wrap", bow: "rose" } };
@@ -894,11 +938,11 @@ export function aiBookshopGoal(
       return { target: { x: SHOP_WAYPOINTS.register[0].x - 42, y: 130 }, dir: "up", action: { type: "serve", customerId: match.id } };
     }
     // Find first customer needing any item
-    const nextNeed = state.customers.find((c) => c.phase === "waiting" || c.phase === "browsing");
+    const nextNeed = availableOrders(state, role, hand.items)[0];
     if (nextNeed) {
       const missing = nextNeed.items.find((id) => !hand.items.includes(id));
       if (missing && hand.items.length < nextNeed.items.length) {
-        return { target: SHOP_WAYPOINTS.browse[ITEM_BY_ID[missing].source], dir: "left", action: { type: "pick", item: missing } };
+        return { target: SHOP_WAYPOINTS.browse[ITEM_BY_ID[missing].source], dir: "left", action: { type: "pick", item: missing, customerId: nextNeed.id } };
       }
       if (nextNeed.items.every((id) => hand.items.includes(id)) && hand.items.length === nextNeed.items.length) {
         if (nextNeed.wantWrap && !hand.wrapped) {
@@ -916,10 +960,10 @@ export function aiBookshopGoal(
     const p = SHOP_WAYPOINTS.wait[Math.min(waiting.slot, SHOP_WAYPOINTS.wait.length - 1)];
     return { target: { x: p.x - 16, y: p.y }, dir: "right", action: { type: "welcome", customerId: waiting.id } };
   }
-  const order = state.customers.find((c) => c.phase === "waiting");
+  const order = availableOrders(state, role).find(c => c.phase === "waiting");
   if (order) {
     const first = order.items[0];
-    return { target: SHOP_WAYPOINTS.browse[ITEM_BY_ID[first].source], dir: "left", action: { type: "pick", item: first } };
+    return { target: SHOP_WAYPOINTS.browse[ITEM_BY_ID[first].source], dir: "left", action: { type: "pick", item: first, customerId: order.id } };
   }
   return { target: { x: SHOP_WAYPOINTS.wait[0].x - 24, y: 156 }, dir: "down" };
 }
